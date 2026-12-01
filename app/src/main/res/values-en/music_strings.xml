@@ -149,6 +149,8 @@
     <string name="notification_action_unfavorite">Unfavourite</string>
     <string name="notification_progress">%1$s / %2$s</string>
     <string name="usb_exclusive_direct_note">Switch to dual-path/streaming engine for exclusive output</string>
+    <!-- 1.4.35: note under the audio-output card explaining why exclusive shows "not established" until playback starts -->
+    <string name="usb_exclusive_establish_hint">Note: after turning on USB exclusive, exclusive output is established only once a song starts playing. Seeing "not established" before that is normal; it changes to "exclusive output" once playback begins.</string>
     <string name="engine_restore_autoplay">Auto-resume after switch</string>
     <string name="engine_restore_autoplay_desc_on">On: after restoring the song and position, resume playback automatically.</string>
     <string name="engine_restore_autoplay_desc_off">Off: restore the song and position but stay paused until you press play.</string>

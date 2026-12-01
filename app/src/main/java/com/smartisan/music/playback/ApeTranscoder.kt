@@ -77,12 +77,16 @@ internal object ApeTranscoder {
     private const val CancelledExitCode = -3
 
     /**
-     * DSD(DSF/DFF) 转 PCM 的目标采样率（1.2.20 起 88.2kHz/24bit）：
-     * DSD64 的标准 PCM 化目标是 176.4k，但 FLAC 体积高达源文件 1.3 倍（实测 261MB/首，
-     * 用户反馈「播几首歌缓存就 1GB」）；88.2k/24bit 仍远超 CD 音质，FLAC 体积反而
-     * 只有源文件一半左右（≈110~130MB/首），转码耗时也更短。
+     * DSD(DSF/DFF) 转 PCM 的目标采样率。
+     * [1.4.43 DSD 独占噪音根治] 1.2.20 起用 88.2kHz/24bit，但真机日志（vivo V2307A + TEARS DSP，
+     * 2026-12-02）实证：88.2kHz 在 USB 独占 UAC 反馈端点上 spp=11.025 震荡、under=512 恒定、
+     * ring 写满(1411200/1411200) → 持续噪音；且暂停后播测试音（跟随 sink=88200）同样噪音。
+     * 就近改 44.1kHz：① 此率下同一 DAC under=47、无噪音；② DSD64(2.8224MHz)/64=44.1k 是
+     * 标准整数分频，音高不变（只丢超高频，人耳听不到）；③ FLAC 体积进一步减半、转码更快。
+     * 低通 22050Hz 恰为 44.1k 奈奎斯特，与 DSD 量化噪声滤除目标一致，无需改动。
+     * 注：非独占/system-direct 走的另一条路不受此常量影响（系统 DSD 解码器自行处理）。
      */
-    private const val DSD_PCM_SAMPLE_RATE_HZ = 88_200
+    private const val DSD_PCM_SAMPLE_RATE_HZ = 44_100
 
     /**
      * 转码前预留的安全空间。
@@ -156,6 +160,31 @@ internal object ApeTranscoder {
         }
         val cached = transcodeGuessCache[uri.toString()]
         if (cached != null) return cached
+        // [1.4.41·ALAC 96kHz 无声主修] 不依赖读文件头 stsd（moov 在尾部的 m4a 会漏判，
+        // 日志实证 need sTranscode=false → SYSTEM_DIRECT → vivo 4003 崩 / 小米静默无声）。
+        // MediaStore 的 MIME_TYPE 直接报 audio/alac，采信它判需转码（台账方案原话）。
+        // 只对 audio/alac 采信；普通 audio/mp4（AAC）不受影响，仍走文件头深扫放行。
+        if (isAlacByMediaStore(context, uri)) {
+            transcodeGuessCache[uri.toString()] = true
+            AppLog.i(TAG, "ALAC 命中(MediaStore mime): ${uri.toString().takeLast(48)} → 需转 FLAC")
+            return true
+        }
+        // [1.4.42·ALAC主修扩展] 小米把 ALAC 报成 audio/mp4，上面 MIME 判不中；
+        // 且 moov 在文件尾部，64KB 头部探测也读不到 alac → 漏判 → SYSTEM_DIRECT → 静默无声。
+        // 两道补充探测（误伤面最小，只对高解析 m4a 生效）：
+        //  ① 尾部 moov 探测：seek 到文件尾读一段，找 stsd/alac 采样条目（精确）；
+        //  ② 高解析启发式：audio/mp4 + 采样率≥88.2kHz + 大文件 → 采信 ALAC 走转码。
+        if (isHighResM4aByMediaStore(context, uri)) {
+            transcodeGuessCache[uri.toString()] = true
+            AppLog.i(TAG, "ALAC 命中(高解析m4a启发式): ${uri.toString().takeLast(48)} → 需转 FLAC")
+            return true
+        }
+        val tailAlac = peekTailForAlac(context, uri)
+        if (tailAlac == true) {
+            transcodeGuessCache[uri.toString()] = true
+            AppLog.i(TAG, "ALAC 命中(尾部moov探测): ${uri.toString().takeLast(48)} → 需转 FLAC")
+            return true
+        }
         val result = peekNeedsTranscode(context, uri)
         // 探测异常（如无「所有文件访问」权限时读 Files 表 uri 会被拒）不缓存，
         // 否则授权后仍永远回退原始 uri、格式永远播不了
@@ -206,6 +235,195 @@ internal object ApeTranscoder {
         }
     }.onFailure {
         AppLog.e(TAG, "探测文件头失败（权限/文件不可读？）uri=$uri", it)
+    }.getOrNull()
+
+    /**
+     * [1.4.41] 通过 MediaStore 的 MIME_TYPE 判断是否为 ALAC（Apple Lossless）。
+     * 比读文件头 stsd 更可靠：moov box 在文件尾部时 64KB 探测头读不到 alac 采样条目，
+     * 但 MediaStore/系统扫描器能完整解析容器并给出 audio/alac。只读元数据列，零大 I/O。
+     */
+    private fun isAlacByMediaStore(context: Context, uri: Uri): Boolean {
+        val mime = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.MediaStore.MediaColumns.MIME_TYPE),
+                null, null, null,
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: return false
+        return mime.equals("audio/alac", true) ||
+            mime.equals("audio/x-alac", true) ||
+            mime.equals("audio/alac-lossless", true)
+    }
+
+    /**
+     * [1.4.42]→[1.4.43 主修] 高解析 M4A 启发式：小米等 ROM 把 ALAC 报成 audio/mp4，[isAlacByMediaStore] 判不中。
+     * ALAC 无损特征 = 采样率 96kHz（或 88.2kHz）+ 24bit + 高码率 + 大文件；普通 AAC m4a
+     * 几乎不会到 96kHz/24bit 且码率通常 < 320kbps、体积远小于同长度无损。用这些组合采信，
+     * 只对"高解析 m4a"生效，海量普通 AAC 仍走系统直读零缓存，误伤面最小。
+     *
+     * [1.4.43 根因] 1.4.42 只信 MediaStore 的 sample_rate/bit_rate 列，但小米 ROM（2604FRK1EC/sdk37）
+     * 这两列读不到/为 0，而真实规格 96000Hz/24bit/3164756bps 是靠另一条链路（FormatCache←
+     * AudioFormatProbe 用 MediaMetadataRetriever）读到的 → highRes 恒 false → 三道探测全落空 →
+     * SYSTEM_DIRECT → 系统无 ALAC 解码器 → DirectEngine onPrepared"完全静默"无声。
+     * 修法：规格来源改为优先 MediaMetadataRetriever（已在本机日志证明能读到 96kHz/3Mbps），
+     * MediaStore 列退为补充。判定放宽为 采样率≥88.2kHz 且（码率>1.5Mbps 或 位深≥24）。
+     */
+    private fun isHighResM4aByMediaStore(context: Context, uri: Uri): Boolean = runCatching {
+        val store = queryM4aMetaStore(context, uri)
+        val sizeFromStore = store.size
+
+        // [1.4.44·ALAC 无声根治] mime 与规格**一律优先取 MediaMetadataRetriever**，
+        // MediaStore 列只作兜底。关键：旧代码先用 MediaStore mime 做 `!isMp4 && !isAlacMime`
+        // 早退门控，而小米 ROM 上四列 query 因毒列(sample_rate/bit_rate)整体失败 → mime 空
+        // → 早退 → retriever 兜底从未执行 → 三道探测全落空 → SYSTEM_DIRECT → 无声。
+        // 现在把 retriever 提到最前、且不因 mime 读不到就早退，彻底杜绝这条静默路径。
+        var mime = store.mime
+        var sampleRate = store.sampleRate
+        var bitRate = store.bitRate
+        var bits = 0
+        var mimeFromRetriever: String? = null
+        runCatching {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                mimeFromRetriever = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE
+                )
+                if (sampleRate <= 0) {
+                    sampleRate = retriever.extractMetadata(
+                        android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE
+                    )?.toIntOrNull() ?: 0
+                }
+                if (bitRate <= 0) {
+                    bitRate = retriever.extractMetadata(
+                        android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE
+                    )?.toIntOrNull() ?: 0
+                }
+                bits = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE
+                )?.toIntOrNull() ?: 0
+            } finally {
+                retriever.release()
+            }
+        }.onFailure { AppLog.d(TAG, "高解析m4a retriever失败: ${it.message}") }
+
+        // retriever 的 MIMETYPE 比 MediaStore 可靠（它解容器头得来）；读不到再用 MediaStore。
+        val effectiveMime = mimeFromRetriever?.takeIf { it.isNotBlank() } ?: mime
+        val isMp4 = effectiveMime.equals("audio/mp4", true) ||
+            effectiveMime.equals("audio/x-m4a", true) ||
+            effectiveMime.equals("audio/m4a", true)
+        val isAlacMime = effectiveMime.contains("alac", true)
+        // 仅当"明确读到非 m4a 容器"（flac/mpeg/ogg/wav…）时才跳过，避免误伤高解析 FLAC。
+        // mime 读不到（空）不再早退——那正是这台小米机的症状，交给规格判据即可。
+        val explicitlyOtherContainer = effectiveMime.isNotBlank() && !isMp4 && !isAlacMime
+        if (explicitlyOtherContainer) {
+            AppLog.i(TAG, "高解析m4a探测: mime=$effectiveMime → 非m4a容器，放行")
+            return@runCatching false
+        }
+
+        // 96kHz/88.2kHz 高解析 +（码率>1.5Mbps 或 24bit）→ 采信 ALAC 无损。
+        // 普通 AAC m4a 码率通常 <320kbps、位深 16，绝不会命中（误伤面极小）。
+        val highRes = sampleRate >= 88_200 && (bitRate > 1_500_000 || bits >= 24)
+        AppLog.i(
+            TAG,
+            "高解析m4a探测: mime=$effectiveMime sr=$sampleRate br=$bitRate bits=$bits size=$sizeFromStore → " +
+                if (highRes) "采信ALAC需转FLAC" else "非高解析，放行SYSTEM_DIRECT",
+        )
+        highRes
+    }.getOrDefault(false)
+
+    /** MediaStore 四列快照（后两列部分 ROM 为 0，仅作补充）。 */
+    private data class M4aStoreMeta(
+        val mime: String,
+        val size: Long,
+        val sampleRate: Int,
+        val bitRate: Int,
+    )
+
+    /**
+     * [1.4.44·ALAC 无声根治] 读 MediaStore 的 MIME/SIZE/sample_rate/bit_rate。
+     *
+     * 真因：1.4.43 把四列放在**同一条 query** 里读。小米 2604FRK1EC/prague/sdk37 上
+     * `sample_rate`/`bit_rate` 是「毒列」——带它们查询会整条抛异常（列名不识别/不支持），
+     * runCatching 落到 getOrDefault 全空 → mime 也读不到 → isHighResM4aByMediaStore 入口
+     * `if (!isMp4 && !isAlacMime) return false` 早退 → MediaMetadataRetriever 兜底**从未执行**
+     * → 三道探测全落空 → SYSTEM_DIRECT → 系统无 ALAC 解码器 → 播放「完全静默」。
+     *
+     * 修法：把可靠两列（MIME/SIZE）与毒列（sample_rate/bit_rate）**拆成两条独立 query**：
+     * 毒列失败只影响规格兜底（retriever 会补），绝不连累 mime。
+     */
+    private fun queryM4aMetaStore(context: Context, uri: Uri): M4aStoreMeta {
+        // ① 可靠两列：单独查，绝不能和毒列混在一条 query 里。
+        val base = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(
+                    android.provider.MediaStore.MediaColumns.MIME_TYPE,
+                    android.provider.MediaStore.MediaColumns.SIZE,
+                ),
+                null, null, null,
+            )?.use { c ->
+                if (!c.moveToFirst()) M4aStoreMeta("", 0L, 0, 0)
+                else {
+                    val mimeIdx = c.getColumnIndex(android.provider.MediaStore.MediaColumns.MIME_TYPE)
+                    val szIdx = c.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE)
+                    M4aStoreMeta(
+                        mime = if (mimeIdx >= 0) c.getString(mimeIdx) ?: "" else "",
+                        size = if (szIdx >= 0) c.getLong(szIdx) else 0L,
+                        sampleRate = 0, bitRate = 0,
+                    )
+                }
+            } ?: M4aStoreMeta("", 0L, 0, 0)
+        }.getOrDefault(M4aStoreMeta("", 0L, 0, 0))
+        // ② 毒列：单独 try，失败静默（规格一律以 retriever 为准，这里只作补充）。
+        val spec = runCatching {
+            context.contentResolver.query(
+                uri, arrayOf("sample_rate", "bit_rate"), null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val srIdx = c.getColumnIndex("sample_rate")
+                    val brIdx = c.getColumnIndex("bit_rate")
+                    Pair(
+                        if (srIdx >= 0) c.getInt(srIdx) else 0,
+                        if (brIdx >= 0) c.getInt(brIdx) else 0,
+                    )
+                } else Pair(0, 0)
+            }
+        }.getOrNull()
+        return base.copy(sampleRate = spec?.first ?: 0, bitRate = spec?.second ?: 0)
+    }
+
+    /**
+     * [1.4.42] 尾部 moov 探测：ALAC 的 stsd/alac 采样条目常在 MP4 文件尾部 moov box，
+     * 64KB 头部探测读不到。用 [android.content.res.AssetFileDescriptor] seek 到文件尾读一段，
+     * 在尾部 buf 里找 stsd→alac。比启发式更精确，作为第二道保险。
+     * 返回 null 表示探测失败（无权限/流不可 seek），调用方不缓存、交给后续探测。
+     */
+    private fun peekTailForAlac(context: Context, uri: Uri): Boolean? = runCatching {
+        val afd = context.contentResolver.openAssetFileDescriptor(uri, "r") ?: return@runCatching null
+        afd.use { descriptor ->
+            val total = descriptor.length
+            if (total <= 0 || total > Integer.MAX_VALUE) return@use null
+            val tailLen = minOf(total, 512L * 1024L).toInt()
+            val start = (total - tailLen).toLong()
+            val fis = java.io.FileInputStream(descriptor.fileDescriptor)
+            fis.use { stream ->
+                stream.channel.position(start + descriptor.startOffset)
+                val buf = ByteArray(tailLen)
+                var read = 0
+                while (read < tailLen) {
+                    val n = stream.read(buf, read, tailLen - read)
+                    if (n < 0) break
+                    read += n
+                }
+                if (read < 16) return@use null
+                // 尾部找 alac 四字符（stsd 条目里就是 "alac"）
+                val idx = buf.indexOfAscii("alac", 0, read)
+                idx >= 0
+            }
+        }
+    }.onFailure {
+        AppLog.d(TAG, "尾部moov探测失败(流不可seek/权限?): ${uri.toString().takeLast(48)} ${it.message}")
     }.getOrNull()
 
     /** 基于文件头魔数判断。 */
@@ -1036,6 +1254,7 @@ internal object ApeTranscoder {
                             partFile.absolutePath,
                             downsampleToHz = downsampleHz,
                             job = job,
+                            isDsd = dsd,
                         )
                     if (inputIsTmp) runCatching { input.delete() }
                     if (rc == 0 && partFile.exists() && partFile.length() > 0L) {
@@ -1185,8 +1404,20 @@ internal object ApeTranscoder {
         output: String,
         downsampleToHz: Int = 0,
         job: TranscodeJob? = null,
+        isDsd: Boolean = false,
     ): Int {
         val resample = if (downsampleToHz > 0) arrayOf("-ar", downsampleToHz.toString()) else emptyArray()
+        // [1.4.42·DSD噪音根治] DSD64 用噪声整形把量化噪声推到 22kHz 以上超高频；
+        // 转 PCM/FLAC 时若不加低通，这些噪声会原样留下并在位深转换/UAC 时钟域里混叠进
+        // 可听频段，形成嘶声/噪音（用户《烟花易冷.dff》"转码了还有噪音"的根因）。
+        // 行业惯例（HydrogenAudio/SuperUser/Weiss Saracon/foobar2000）：DSD→PCM 必须显式
+        // 低通 22~30kHz。取 22.05kHz（44.1k 奈奎斯特），保守滤除 DSD 超高频量化噪声，
+        // 人耳可听范围(≤20kHz)完全保留。仅对 DSD 生效，APE/其他格式不受影响。
+        val dsdLowpass =
+            if (isDsd) arrayOf("-af", "lowpass=frequency=22050:poles=2") else emptyArray()
+        if (isDsd) {
+            AppLog.i(TAG, "DSD 转码启用低通滤波: lowpass=22050Hz (滤除DSD量化噪声)")
+        }
         val cmd = arrayOf(
             bin, "-y", "-i", input,
             // [v12·MP3内嵌封面图转码失败根治] 大量 MP3 内嵌 mjpeg 专辑封面(Stream #0:1 attached pic)。
@@ -1198,7 +1429,7 @@ internal object ApeTranscoder {
             // 显式 -f flac：不依赖输出扩展名推断（.part 临时名曾致推断失败）
             // compression_level 1：DSD/APE 一首数百 MB，编码耗时与体积都要压下来；
             // FLAC 是无损格式，压缩等级只影响体积与速度，不影响音质。
-            "-c:a", "flac", "-compression_level", "1", *resample, "-f", "flac",
+            "-c:a", "flac", "-compression_level", "1", *dsdLowpass, *resample, "-f", "flac",
             output,
         )
         return execFfmpeg(cmd, input, job)
@@ -1470,8 +1701,16 @@ internal class TranscodingDataSource(
             FlavorDecodeFrontend.probeOnOpen(context, uri)
         }
 
-        // C 流式解码版：冷门格式走 ffmpeg 边解边喂的 PCM 管道，全程不写磁盘缓存文件。
-        if (plan == DecodePlan.STREAM_PCM) {
+        // [1.4.43·方案A 后台DSD卡顿根治] 流式引擎的 DSD/冷格式（bassUnsafe=BASS 解不了、
+        // 只能 ffmpeg 的格式）不再走 ffmpeg 实时 pipe 边解边喂——真机日志证明后台下 pipe
+        // 突发供数让 UAC ring 抽空(under=1109)→反馈端点 spp 震荡→1003 stuck→重建杀管道
+        // (code=224×18)→怪声。改为与 official 同构的「一次性落盘 FLAC + FileDataSource 读」：
+        // 供数平滑、seek 走 FLAC 自身、ffmpeg 进程播前即退，彻底移除实时链路。
+        // 只有「需要 BASS 专有能力(倒放/变速/真交叉淡化)」的非冷格式才保留流式 pipe——
+        // 那些场景 BASS 在进程内解码，本来就没有 ffmpeg 突发供数问题。
+        val bassUnsafeCold = plan == DecodePlan.STREAM_PCM &&
+            OfficialDecodeFrontend.isBassUnsafe(context, uri)
+        if (plan == DecodePlan.STREAM_PCM && !bassUnsafeCold) {
             val result = FlavorDecodeFrontend.openStream(
                 context, dataSpec, upstreamFactory, listeners.toList(),
             ) ?: throw java.io.IOException("流式 PCM 管道不可用（openStream 返回 null）")
@@ -1485,6 +1724,14 @@ internal class TranscodingDataSource(
             )
             delegate = result.source
             return result.length
+        }
+        // bassUnsafeCold（DSD/冷格式）落到这里，走下面统一的 prepareForPlayback 落盘 FLAC 链路。
+        if (bassUnsafeCold) {
+            AppLog.i(
+                "ApeTranscoder",
+                "DS open [方案A/落盘FLAC]: ${uri.toString().takeLast(48)} " +
+                    "DSD/冷格式改一次性落盘，避免后台实时pipe供数不稳",
+            )
         }
 
         // 1.3.3：先记住这个 uri 是否属于「必须转码才能播」的格式。

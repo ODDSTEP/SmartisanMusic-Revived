@@ -242,8 +242,8 @@
     <string name="usb_new_engine_desc_off">Off: uses the long-verified legacy exclusive engine. Turn this on to try the new engine and compare sound quality on your device.</string>
     <!-- 1.4.19 S07: smart crossfade -->
     <string name="smart_crossfade">Smart Crossfade</string>
-    <string name="smart_crossfade_desc_on">On: the current song fades out and the next fades in on track change for a smoother transition.</string>
-    <string name="smart_crossfade_desc_off">Off: track changes use the original direct cut.</string>
+    <string name="smart_crossfade_desc_on">On: crossfade between songs in shuffle mode to remove silence gaps. Sequential playback stays gapless and respects the original fade-in/out and trailing silence of each track.</string>
+    <string name="smart_crossfade_desc_off">Off (recommended for albums and live): all track changes stay gapless and respect the original fade-in/out and ending silence of each track, with no extra fading.</string>
     <string name="smart_crossfade_duration">Crossfade Duration</string>
     <string name="smart_crossfade_duration_value">%1$d s</string>
     <string name="status_bar_immersive">Immersive status bar</string>
@@ -327,10 +327,11 @@
     <string name="gain_clipped">Clipped Samples</string>
     <string name="gain_clipped_value">%1$d</string>
     <string name="gain_no_signal">No signal</string>
-    <string name="smart_crossfade_morvanium_note">When on, smart transition uses the Morvanium strategy (beat/energy analysis) for a true equal-power crossfade at the end of a track; skipping manually uses a smooth fade in/out.</string>
+    <string name="smart_crossfade_morvanium_note">Gapless first: sequential playback keeps songs intact. Crossfade applies only in shuffle mode, blending the end of one song into the next.</string>
     <string name="monet_m3_fixed_hint">Fixed in M3 palette</string>
     <string name="monet_deep_background">Deepen blank areas</string>
-    <string name="monet_deep_background_hint">Turn on Monet colors and background first</string>
+    <string name="monet_deep_background_hint">Turn on background Monet first</string>
+    <string name="monet_playback_button">Monetize playback bar buttons</string>
     <string name="monet_deep_background_desc_on">On: blank areas (striped background) on every page use the darker tone, so white cards stand out more</string>
     <string name="monet_deep_background_desc_off">Off: only the More and Settings pages use the darker tone; other pages keep the normal tone</string>
     <string name="sort_play_bar_swap">Swap sort bar and play bar</string>

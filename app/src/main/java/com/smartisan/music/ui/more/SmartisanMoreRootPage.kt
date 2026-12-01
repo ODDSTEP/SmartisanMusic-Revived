@@ -59,6 +59,7 @@ import com.smartisan.music.ui.components.SmartisanTitleBarAction
 import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
 import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.theme.currentThemePalette
+import com.smartisan.music.ui.theme.monetBackgroundEnabled
 import com.smartisan.music.ui.theme.themedListRowBackground
 import com.smartisan.music.ui.components.smartisanPainterBackground
 import com.smartisan.music.ui.components.smartisanStateColor
@@ -225,7 +226,10 @@ private fun SmartisanMoreDestinationRow(
                     // 这里还是死白"的原因。主题/莫奈下改用与歌曲页同一套 themedListRowBackground
                     // （白底 + 莫奈渐变 + 按下主题色）；默认彩色逐字保留原 PNG，零变化。
                     .then(
-                        if (currentThemePalette() == null) {
+                        // [1.4.35·更多页设置组莫奈化解耦] 原判断只看 currentThemePalette()：
+                        // 彩色主题 + 只开「背景莫奈化」未开「莫奈取色」时返回 null → 走 PNG 死白，
+                        // 背景莫奈化开关在这里体验不到。改为背景莫奈化生效时也进主题态分支。
+                        if (currentThemePalette() == null && !monetBackgroundEnabled()) {
                             Modifier.smartisanPainterBackground(
                                 painter =
                                     rememberSmartisanDrawablePainter(
@@ -240,6 +244,7 @@ private fun SmartisanMoreDestinationRow(
                                 pressed = pressed,
                                 focused = focused,
                                 drawDivider = true,
+                                respectBackgroundMonet = true,
                             )
                         }
                     )
@@ -332,13 +337,30 @@ private fun SmartisanMoreShortcutRow(
                 modifier
                     .fillMaxWidth()
                     .heightIn(min = dimensionResource(R.dimen.list_item_min_height))
-                    .smartisanPainterBackground(
-                        painter =
-                            rememberSmartisanDrawablePainter(
-                                R.drawable.group_list_item_bg_mid,
+                    // [v34] 设置组四项走的就是这个 ShortcutRow。原样用不透明 PNG
+                    // 把页面级莫奈渐变整块盖死 → 死白（R143 当时只修了 DestinationRow，漏了这里）。
+                    // 改成与 SmartisanMoreDestinationRow 完全同款：主题态用 themedListRowBackground
+                    // 响应背景莫奈化，默认彩色保留原 PNG，零变化。
+                    .then(
+                        // [1.4.35·更多页设置组莫奈化解耦] 同 DestinationRow：背景莫奈化生效时
+                        // 也进主题态分支，避免彩色主题+只开背景莫奈化时设置组死白。
+                        if (currentThemePalette() == null && !monetBackgroundEnabled()) {
+                            Modifier.smartisanPainterBackground(
+                                painter =
+                                    rememberSmartisanDrawablePainter(
+                                        R.drawable.group_list_item_bg_mid,
+                                        pressed = pressed,
+                                        focused = focused,
+                                    )
+                            )
+                        } else {
+                            Modifier.themedListRowBackground(
                                 pressed = pressed,
                                 focused = focused,
+                                drawDivider = true,
+                                respectBackgroundMonet = true,
                             )
+                        }
                     )
                     .clickable(
                         interactionSource = interactions,

@@ -398,9 +398,14 @@ internal fun SongsPage(
                                                 else 0.dp,
                                         )
                                     }
-                                    // [1.4.33·隐藏场景推广] 隐藏行上收后，边界线按紧邻隐藏数叠层加粗。
+                                    // [v34·隐藏分界线变粗修复] 之前这个 divider 是外层 Box 的第二个 child、
+                                    // 未 align → 默认画在行顶部、被 SwipeDeleteRow 的不透明 libraryTexture 背景盖住，
+                                    // 加粗线根本不在"收起边界"，用户看不到任何变化。
+                                    // 改成与文件夹页样板同款 align(BottomCenter)，画在行底部边界；
+                                    // divider 自身已按紧邻隐藏数 N 显式加粗（不封顶），不依赖隐藏行真叠。
                                     HiddenRunDivider(
                                         hiddenRunBelow = hiddenRunBelowBySong[row.mediaItem.mediaId] ?: 0,
+                                        modifier = Modifier.align(Alignment.BottomCenter),
                                     )
                                 }
                             }

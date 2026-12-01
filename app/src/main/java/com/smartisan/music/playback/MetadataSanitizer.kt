@@ -58,6 +58,40 @@ internal object MetadataSanitizer {
     private fun String.isUnknown(): Boolean =
         unknownTokens.any { equals(it, ignoreCase = true) }
 
+    /**
+     * [1.4.41·列表首次就对] 判断一行 MediaStore 元数据是否「疑似错乱」，值得后台读文件内嵌标签回填。
+     *
+     * 命中的三类（与用户 2026-11-30 反馈的错乱现象一一对应）：
+     *  - ARTIST 缺失/未知占位（MediaStore 对 WAV/DFF/APE 恒填「未知艺术家」）；
+     *  - TITLE 形如「甲 - 乙」（MediaStore 把「歌手 - 歌名」整串塞进 TITLE）；
+     *  - ALBUM 被判脏（等于歌手/歌名、纯 hash、含路径等）。
+     *
+     * 「宁可少改不误伤」：只在有明显脏特征时才 true；正常行（artist/title/album 都干净）
+     * 一律 false，不读文件、不覆盖。
+     */
+    internal fun needsFileTagBackfill(
+        rawTitle: String?,
+        rawArtist: String?,
+        rawAlbum: String?,
+    ): Boolean {
+        val artistDirty = rawArtist.isNullOrBlank() || rawArtist.trim().isUnknown()
+        val titleLooksCombined = rawTitle != null && splitArtistTitle(rawTitle.trim()) != null
+        val albumDirty = isDirtyAlbumName(rawAlbum, rawArtist, rawTitle)
+        return artistDirty || titleLooksCombined || albumDirty
+    }
+
+    /** 判断文件标签读出来的值是否「干净可用」（回填时不把另一份脏数据救回来）。 */
+    internal fun cleanFileTag(value: String?, kind: Kind): String? {
+        val v = value?.trim()?.takeIf { it.isNotBlank() && !it.isUnknown() } ?: return null
+        return when (kind) {
+            Kind.TITLE -> v.takeIf { splitArtistTitle(v) == null } // 文件标签仍像「歌手-歌名」则不采信
+            Kind.ARTIST -> v
+            Kind.ALBUM -> v.takeIf { !isDirtyAlbum(v, null, null) }
+        }
+    }
+
+    internal enum class Kind { TITLE, ARTIST, ALBUM }
+
     /** 纯 hash（16 位以上十六进制）/ 含路径分隔 / 纯数字下划线串 → 不是合法专辑名 */
     private fun isHexHash(s: String): Boolean =
         s.length >= 16 && s.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }

@@ -62,6 +62,16 @@ internal class LocalAudioLibrary(
     @Volatile
     var onMediaIdRemapped: ((Map<String, String>) -> Unit)? = null
 
+    /**
+     * [1.4.42·一诺千年根因] 后台标签回填改了曲库元数据后通知 UI 重新读取列表。
+     * 回填路径（formatProbeExecutor 线程）只清了内存缓存，但 MediaBrowser 的
+     * libraryChildrenVersion 只由服务端 notifyChildrenChanged 递增；没有这次通知，
+     * LaunchedEffect 不会重跑，界面永远显示回填前的旧标题/歌手。
+     * 由 [PlaybackService] 注入 { mediaLibrarySession.notifyChildrenChanged(...) }。
+     */
+    @Volatile
+    var onLibraryMetadataChanged: (() -> Unit)? = null
+
     fun getRootItem(): MediaItem {
         val metadata =
             MediaMetadata.Builder()
@@ -297,8 +307,33 @@ internal class LocalAudioLibrary(
                     ) { updated ->
                         libraryIndexDao.upsertIndexes(updated)
                     }
+                // [1.4.41·列表首次就对] 对疑似错乱行（artist 未知/title 含连字符/album 脏）
+                // 读文件内嵌标签回填 title/artist，用户不再需要手动进编辑弹窗点确定。
+                val metaBackfilled =
+                    SuspiciousTagBackfill.run(
+                        context,
+                        runCatching { libraryIndexDao.getValidIndexes() }.getOrDefault(emptyList()),
+                        upsert = { updated ->
+                            libraryIndexDao.upsertIndexes(updated)
+                        },
+                        // [1.4.42/1.4.43] 回填成功即写 TagOverrideStore 覆盖层，列表 toMediaItem 立即
+                        // 用正确 title/artist/album，不受 matches() 索引重建的 MediaStore 脏值覆盖。
+                        // [1.4.43 专辑名根因] 第二参 albumFromTag 是确由内嵌标签回填的可信专辑；
+                        //  此前这里写死 album=null 主动放弃覆盖 → 一诺千年专辑一直错。传它即可，
+                        //  为 null（无可信内嵌专辑）时保持 null=不覆盖，不固化 MediaStore 脏值。
+                        onBackfilled = { entity, albumFromTag ->
+                            com.smartisan.music.data.tags.TagOverrideStore.put(
+                                context,
+                                mediaId = entity.mediaId,
+                                stableKey = entity.stableKey,
+                                title = entity.title,
+                                artist = entity.artist,
+                                album = albumFromTag,
+                            )
+                        },
+                    )
                 val probeInputs =
-                    if (backfilled > 0) {
+                    if (backfilled > 0 || metaBackfilled > 0) {
                         buildProbeInputs(libraryIndexDao.getValidIndexes().toMediaItems())
                     } else {
                         buildProbeInputs(items)
@@ -306,8 +341,17 @@ internal class LocalAudioLibrary(
                 val probedCount = FormatCache.probeAll(context, probeInputs)
                 // 只有真有新数据（回填改索引 / 新探测结果）才强制重载列表，
                 // 否则「重载→探测→重载」会空转
-                if (backfilled > 0 || probedCount > 0) {
+                if (backfilled > 0 || metaBackfilled > 0 || probedCount > 0) {
                     synchronized(audioCacheLock) { audioCache = AudioCache() }
+                    // [1.4.42·一诺千年根因] 清缓存只影响"下次谁来读"，但没有任何人来读 → 界面
+                    // 永不重组。必须通知 MediaBrowser children 变化，libraryChildrenVersion 才会
+                    // 递增、LaunchedEffect 重跑、列表重新 getChildren() 显示回填后的正确值。
+                    // 仅元数据回填(formatted metaBackfilled>0)/补录行(backfilled>0)需要；纯格式
+                    // 探测(probedCount)不改 title/artist，也一并通知无副作用（版本+1 触发一次重载）。
+                    runCatching { onLibraryMetadataChanged?.invoke() }
+                        .onFailure {
+                            AppLog.w("LocalAudioLibrary", "notify library changed failed: ${it.message}")
+                        }
                 }
             } catch (t: Throwable) {
                 com.smartisan.music.diagnostics.AppLog.w("LocalAudioLibrary", "format probe failed: ${t.message}")

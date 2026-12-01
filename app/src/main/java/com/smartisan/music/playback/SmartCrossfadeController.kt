@@ -40,10 +40,42 @@ internal class SmartCrossfadeController(
     private val halfFadeMs: Long
         get() = SmartCrossfadeStore.currentDurationSec() * 500L
 
+    /**
+     * [1.4.42·方向B行业正解] 是否执行交叉淡化（crossfade）。
+     *
+     * 行业共识（Melodius/Guayadeque/DJ 社区）：
+     *  - **顺序播放 / 专辑 / Live → gapless 无缝衔接**：过渡是艺术家设计好的（歌尾自带
+     *    渐弱+静音、歌头自带淡入），播放器再叠一层 crossfade 会把掌声/延续音叠两次、
+     *    吃掉原过渡，属帮倒忙。此时即使开关开着也不淡化，尊重原曲。
+     *  - **随机播放 / 不相关歌曲 → crossfade 可选**：消除歌曲间死寂，此时才做淡化。
+     *
+     * 因此 crossfade 生效 = 开关开启 **且** shuffle 开启。顺序播放永远 gapless。
+     * 返回 false 时调用方直接走原生切歌（零包络、零叠加）= gapless。
+     */
+    private fun shouldCrossfade(player: Player, event: String): Boolean {
+        if (!SmartCrossfadeStore.currentEnabled()) {
+            AppLog.i("BassXfade", "XFD ev=$event decision=gapless reason=switch-off")
+            return false
+        }
+        if (!player.shuffleModeEnabled) {
+            AppLog.i(
+                "BassXfade",
+                "XFD ev=$event decision=gapless reason=sequential(shuffle-off)" +
+                    " —— 顺序播放尊重歌曲自带淡入淡出/尾部静音，不叠加不淡化（1.4.42 方向B）",
+            )
+            return false
+        }
+        AppLog.i("BassXfade", "XFD ev=$event decision=crossfade reason=shuffle+switch-on")
+        return true
+    }
+
+    /** [1.4.36·第12点] envelope 淡入起始音量下限：避免从 0 渐入叠加低软件增益(sg)导致切歌后长段无声。 */
+    private val envelopeFadeInFloor: Float = 0.5f
+
     /** 用户主动切下一曲：淡出当前曲 → 切歌 → 淡入下一曲。 */
     fun crossfadeOnUserSkip(player: Player, skipAction: () -> Unit) {
-        if (!SmartCrossfadeStore.currentEnabled()) {
-            AppLog.i("BassXfade", "XFD ev=skip-disabled src=userSkip → 直接切（开关未开）")
+        if (!shouldCrossfade(player, "userSkip")) {
+            AppLog.i("BassXfade", "XFD ev=skip-gapless src=userSkip → 直接切（gapless：顺序播放或未开开关）")
             skipAction()
             return
         }
@@ -69,22 +101,19 @@ internal class SmartCrossfadeController(
             skipAction()
             return
         }
+        // [v34·第14点现象①] 真混音没激活时，手动「下一曲」旧代码要先跑 halfFadeMs
+        // （默认 3 秒）淡出才切歌 → 用户看到"跳一下/过一会儿才切"，连点还会 cancel 重启。
+        // 行业惯例：手动切歌时当前曲通常在中段、无尾部窗口可重叠，真无缝只用于自动播到结尾；
+        // 手动切歌应当像「上一曲」一样即时切歌 + 淡入。这里直接 skipAction() 后淡入，
+        // 不再等 3 秒淡出，与 seekToPrevious 对称，消除 3 秒延迟。
         skipHandledByUserSkip = true
         cancel(player, "userSkipRestart")
-        // 若恰逢「恢复播放淡入」把音量压在 0，先归一再淡出，避免切歌全程静音。
         if (player.volume <= 0f) player.volume = 1f
+        AppLog.i("BassXfade", "XFD ev=skip-fast chain=envelope src=userSkip → 即时切歌+淡入（去掉 3 秒淡出等待）")
+        skipAction()
         fadeJob = scope.launch {
-            val id = player.currentMediaItem?.mediaId ?: "-"
-            AppLog.i("BassXfade", "XFD ev=fade-out-start chain=envelope src=userSkip id=$id ms=$halfFadeMs")
-            fade(player, player.volume.coerceIn(0f, 1f), 0f, halfFadeMs)
-            if (!currentCoroutineContext().isActive) {
-                AppLog.i("BassXfade", "XFD ev=fade-out-abort chain=envelope src=userSkip id=$id")
-                return@launch
-            }
-            AppLog.i("BassXfade", "XFD ev=fade-out-done chain=envelope src=userSkip id=$id → 切歌")
-            skipAction()
-            AppLog.i("BassXfade", "XFD ev=fade-in-start chain=envelope src=userSkip ms=$halfFadeMs")
-            fade(player, 0f, 1f, halfFadeMs)
+            AppLog.i("BassXfade", "XFD ev=fade-in-start chain=envelope src=userSkip ms=$halfFadeMs floor=$envelopeFadeInFloor")
+            fade(player, envelopeFadeInFloor, 1f, halfFadeMs)
             AppLog.i("BassXfade", "XFD ev=fade-in-done chain=envelope src=userSkip")
             fadeJob = null
         }
@@ -95,7 +124,11 @@ internal class SmartCrossfadeController(
      * 若用户在淡出途中把进度拉回或暂停，则撤销淡出并恢复音量，不留下半截静音。
      */
     fun onProgressTick(player: Player) {
-        if (!SmartCrossfadeStore.currentEnabled()) return
+        if (!shouldCrossfade(player, "autoEnd")) {
+            // gapless：若有上一轮残留的尾部淡出（如用户刚关了随机/开关），恢复满音量。
+            if (fadingOutMediaId != null || fadeJob?.isActive == true) cancel(player, "gapless")
+            return
+        }
         // [1.4.28] 真双曲混音进行中：淡出由 BassCrossfadeMixer 负责，这里不再压音量。
         if (BassCrossfadeQueue.realMixActive()) {
             if (fadingOutMediaId != null) cancel(player, "tickRealMix")
@@ -137,7 +170,11 @@ internal class SmartCrossfadeController(
 
     /** 自动切歌发生（onMediaItemTransition AUTO）：若上一首走过淡出，则淡入新曲。 */
     fun onAutoTransition(player: Player) {
-        if (!SmartCrossfadeStore.currentEnabled()) return
+        if (!shouldCrossfade(player, "autoTransition")) {
+            // gapless：顺序播放切歌走原生无缝衔接，恢复满音量（清除可能的尾部淡出残留）。
+            restoreVolumeIfNeeded(player, "autoTransitionGapless")
+            return
+        }
         // [1.4.33·验收第14点] 真混音已负责这一曲开头时，包络绝不二次淡入。
         // 原 realMixJustFinished() 只认"3 秒内 finish"，但用户拖进度条 A 曲被重新 open、
         // 真混音被 abort 后 A 曲继续播到结尾，切歌时早已超窗 → 包络误跑 fade-in，
@@ -146,6 +183,15 @@ internal class SmartCrossfadeController(
         if (BassCrossfadeQueue.realMixJustFinished() ||
             BassCrossfadeQueue.isIntroOwnedByMediaId(player.currentMediaItem?.mediaId)
         ) {
+            // [1.4.35·自动切歌无声修复] 之前这里直接 return「包络不重复拉」，漏了一件事：
+            // 若上一首走的是 envelope fade-out（tick 里 realMixActive() 已 false 时把
+            // player.volume 拉到了 0），切到本曲时真混音分支 return 不恢复 → 本曲 volume=0
+            // 无声、进度条照走（用户实测「自动切歌后无声、手动拖一下才有声」）。
+            // 修法：真混音负责开头淡入时 player.volume 应保持 1，先取消可能残留的
+            // envelope fadeJob，再把被拉低的音量恢复满档；mixer 内部的 B 曲淡入不受影响。
+            fadeJob?.cancel()
+            fadeJob = null
+            restoreVolumeIfNeeded(player, "autoTransitionRealMix")
             AppLog.i("BassXfade", "XFD ev=auto-transition-real-mix → 混音已从 0 淡入过，包络不重复拉")
             BassCrossfadeQueue.clearIntroOwner()
             return
@@ -163,10 +209,21 @@ internal class SmartCrossfadeController(
             "XFD ev=fade-in-start chain=envelope src=autoTransition from=$fadedId" +
                 " to=${player.currentMediaItem?.mediaId ?: "-"} ms=$halfFadeMs",
         )
+        // [1.4.36·第12点自动切歌无声修复] 1.4.35 这里 player.volume=0→fade(0→1)：
+        // 尾部 fade-out 已把 volume 拉到 0，切歌后再从 0 慢慢爬 halfFadeMs（如 3s），
+        // 叠加系统软件增益 sg 被验证流程压到极低（真机 sg=0.001~0.046）→ volume×sg 起始段
+        // 近乎无声，用户"自动切歌后无声、手动拖一下才有声"。真机日志证明切歌全走 envelope，
+        // 而 1.4.35 的 restoreVolumeIfNeeded 只在真混音分支调用，envelope 完全没覆盖。
+        // 修法：切歌瞬间先把 volume 恢复到 1（消除 fade-out 残留的 0），envelope 淡入改为
+        // 从非零下限起步，保证任意 sg 下切歌即有声；保留轻微渐入不破坏过渡听感。
+        restoreVolumeIfNeeded(player, "autoTransitionEnvelope")
         fadeJob = scope.launch {
-            player.volume = 0f
-            fade(player, 0f, 1f, halfFadeMs)
-            AppLog.i("BassXfade", "XFD ev=fade-in-done chain=envelope src=autoTransition")
+            fade(player, envelopeFadeInFloor, 1f, halfFadeMs)
+            AppLog.i(
+                "BassXfade",
+                "XFD ev=fade-in-done chain=envelope src=autoTransition floor=$envelopeFadeInFloor" +
+                    " sgNote=volume从非零起步避免叠加低增益无声",
+            )
             fadeJob = null
         }
     }
@@ -179,7 +236,11 @@ internal class SmartCrossfadeController(
      * 并做三重去重：① seekToNext 已主动淡化的跳过；② 同一 mediaId 不重复；③ 首曲不淡入。
      */
     fun onTransitionFadeIn(player: Player, newMediaId: String?) {
-        if (!SmartCrossfadeStore.currentEnabled()) return
+        if (!shouldCrossfade(player, "transition")) {
+            // gapless：所有换歌走原生无缝衔接，恢复满音量（尊重歌曲自带淡入淡出）。
+            restoreVolumeIfNeeded(player, "transitionGapless")
+            return
+        }
         // [1.4.28] 刚刚结束真混音：下一曲开头已经由 mixer 从 0 淡入并播过一段，
         // 这里再 player.volume=0 重拉一遍会让新曲开头音量掉下去再爬起来。
         // [1.4.33] 追加 isIntroOwnedByMediaId：真混音被拖进度条 abort 后仍认得这首曲，
@@ -187,6 +248,11 @@ internal class SmartCrossfadeController(
         if (BassCrossfadeQueue.realMixJustFinished() ||
             BassCrossfadeQueue.isIntroOwnedByMediaId(newMediaId)
         ) {
+            // [1.4.35·自动切歌无声修复] 同 onAutoTransition：真混音分支 return 前必须
+            // 恢复被 envelope fade-out 拉低的 player.volume，否则新曲 volume=0 无声。
+            fadeJob?.cancel()
+            fadeJob = null
+            restoreVolumeIfNeeded(player, "transitionRealMix")
             BassCrossfadeQueue.clearIntroOwner()
             return
         }
@@ -213,10 +279,11 @@ internal class SmartCrossfadeController(
             "BassXfade",
             "XFD ev=fade-in-start chain=envelope src=transition id=$newMediaId ms=$halfFadeMs",
         )
+        // [1.4.36·第12点] 同 autoTransition：不把 volume 拉到 0 重爬，从非零下限起步避免无声。
+        restoreVolumeIfNeeded(player, "transitionEnvelope")
         fadeJob = scope.launch {
-            player.volume = 0f
-            fade(player, 0f, 1f, halfFadeMs)
-            AppLog.i("BassXfade", "XFD ev=fade-in-done chain=envelope src=transition id=$newMediaId")
+            fade(player, envelopeFadeInFloor, 1f, halfFadeMs)
+            AppLog.i("BassXfade", "XFD ev=fade-in-done chain=envelope src=transition id=$newMediaId floor=$envelopeFadeInFloor")
             fadeJob = null
         }
     }
@@ -234,6 +301,18 @@ internal class SmartCrossfadeController(
         if (hadJob || restored) {
             AppLog.i("BassXfade", "XFD ev=cancel reason=$reason hadJob=$hadJob restoredVol=$restored")
         }
+    }
+
+    /**
+     * [1.4.35] 真混音接管开头时，若 envelope fade-out 曾把 player.volume 拉低，恢复到满档。
+     * 真混音的 B 曲淡入是 mixer 内部包络负责的，player 自身音量必须是 1，否则新曲无声。
+     */
+    private fun restoreVolumeIfNeeded(player: Player, reason: String) {
+        if (player.volume < 1f) {
+            AppLog.i("BassXfade", "XFD ev=restore-volume reason=$reason from=${player.volume} to=1.0")
+            player.volume = 1f
+        }
+        fadingOutMediaId = null
     }
 
     private suspend fun fade(

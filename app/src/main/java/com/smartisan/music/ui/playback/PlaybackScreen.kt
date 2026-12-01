@@ -263,9 +263,20 @@ fun PlaybackScreen(
                     // currentPosition 从0起），但 transition 回调里 snapshot 偶尔先回吐上一首
                     // 残留的大 position，positionGate.accept 会把它当新歌地板顶住 → 进度条卡在
                     // 旧进度不动。这里在切歌事件里先把门复位，跟随的 onEvents 再从0正常累加。
-                    positionGate.reseat(0L)
+                    // [1.4.35·SYSTEM切歌进度非零修复] reseat 连同新 mediaId 一起重置：
+                    // 旧 reseat(0) 不清门内 mediaId，SYSTEM/打碟切歌时 state.mediaItem 常未同步，
+                    // 下一帧轮询 accept(reported, 旧id) 认作同一首 → 旧 floor 顶住进度条非零。
+                    positionGate.reseat(0L, mediaItem?.mediaId)
                     pendingSeekTargetMs = -1L
                     pendingTranscodeSeekMs = -1L
+                    // [v34·第8点现象③] 上一首调过进度未播完就切歌：音频从 0 起播，但 UI 的
+                    // livePositionMs / state.currentPositionMs 还留着上一首的进度（如 95592），
+                    // 紧随的 onEvents 又用这个旧值喂给单调门 → 进度条卡在旧进度、audio 却从头播。
+                    // 切歌时把 UI 显示位置一并归零，与音频和门保持一致。
+                    livePositionMs = 0L
+                    // [1.4.35] 同步 state 的 mediaItem 为新歌，避免轮询 effect 一直拿旧 id
+                    // 判断（formatProbe revision 不变化时 state.mediaItem 不会自行更新）。
+                    state = state.copy(mediaItem = mediaItem, currentPositionMs = 0L)
                     // [1.4.24·R39] 换歌了，上一首的「待恢复播放」意图不该带过来，
                     // 否则会在新歌 READY 时冒出一声自动播放。
                     pendingResumePlay = false
@@ -599,6 +610,10 @@ fun PlaybackScreen(
             pendingTranscodeSeekGeneration = -1
         }
         var lastUiMismatchLogAt = 0L
+        // [1.4.35·UAC独占拖进度跳回旧进度修复] 每次拖动（代际）只允许补发一次 seekTo，
+        // 防止会话重建期反复下发。代际变化时复位。
+        var lastRetryGeneration = -1
+        var seekRetried = false
         while (isActive) {
             val reported = playbackController.currentPosition.coerceAtLeast(0L)
             val target = pendingSeekTargetMs
@@ -612,9 +627,67 @@ fun PlaybackScreen(
                         SystemClock.elapsedRealtime() - pendingSeekAtElapsed >
                             SeekPositionHoldTimeoutMs
                     if (settled || timedOut) {
+                        // [1.4.35·UAC独占拖进度跳回旧进度修复] 清 target 前先捕获用户最后目标。
+                        val dragTarget = target
                         pendingSeekTargetMs = -1L
-                        positionGate.reseat(reported)
-                        reported
+                        // [v34·第8点现象②] 缓冲期连续快拖时后端 seek 无法落地，
+                        // 顶住的目标会超时。旧代码超时一律 reseat(reported)——reported 是
+                        // 后端尚未追上的旧进度，于是"上一个进度没缓冲完就再拖"会跳回旧进度。
+                        // [1.4.35] 台机 UAC 独占路径下 seek 触发会话 close/reopen，后端在重建期间
+                        // 持续回吐会话建立时的旧进度，reported 长期不接近 target → 超时后旧代码
+                        // reseat(reported) 就跳回旧进度（用户实测"拖一次就跳回"）。
+                        // 修法：超时且未 settled 时，锚点优先取「缓冲补落目标」，其次取
+                        // 「用户最后拖动目标 dragTarget」，只有两者都无效才退回 reported。
+                        // 这样两条路径（转码缓冲 / UAC 独占直写）都不被后端旧回吐拽回。
+                        val transcodeTarget = pendingTranscodeSeekMs
+                        // [1.4.36·第9点拖进度跳回旧进度修复] 1.4.35 只在 timedOut&&!settled 时
+                        // 才锚定目标，但真机 UAC 独占下后端回吐很快落进容差 → settled=true →
+                        // anchor=reported 且清掉 target。reported 此刻只是"恰好在容差内的瞬时值"，
+                        // 会话重建完成后继续回吐到旧进度，UI 没 target 顶着就被拽回（用户铁证：
+                        // 全日志"超时补发"0 次，补发分支从未进入）。
+                        // 正解：settled 也锚定用户目标 target（后端已承认 reported≈target，target
+                        // 就是用户真实落点），不再用可能漂移的 reported。这样容差内的小偏差和
+                        // 会话重建后的旧回吐都不会把 UI/歌词拽回旧进度。
+                        val anchor =
+                            if (settled) {
+                                dragTarget
+                            } else if (timedOut) {
+                                when {
+                                    transcodeTarget >= 0L -> transcodeTarget
+                                    dragTarget >= 0L -> dragTarget
+                                    else -> reported
+                                }
+                            } else reported
+                        // [护栏③] 记录 seek 落点可见量：target/reported/最终 anchor，供真机核对。
+                        if (pendingSeekTargetMs >= 0L || dragTarget >= 0L) {
+                            AppLog.i(
+                                "Seek",
+                                "1.4.36 seek落点 target=$dragTarget reported=$reported" +
+                                    " anchor=$anchor settled=$settled timedOut=$timedOut" +
+                                    " transcodeTarget=$transcodeTarget",
+                            )
+                        }
+                        // [1.4.35] UAC 独占直写路径（无缓冲补落目标）超时未落地：说明会话重建
+                        // 把 position 恢复成旧值、首次 seekTo 被吞。补发一次 seekTo 到用户目标，
+                        // 让后端真正定位（UI 顶住目标只是显示，音频必须跟着到位）。
+                        // 每次代际只补发一次，避免会话重建期反复下发。
+                        if (timedOut && !settled && transcodeTarget < 0L && dragTarget >= 0L) {
+                            if (seekGeneration != lastRetryGeneration) {
+                                lastRetryGeneration = seekGeneration
+                                seekRetried = false
+                            }
+                            if (!seekRetried) {
+                                seekRetried = true
+                                playbackController.seekPlaybackTo(dragTarget)
+                                AppLog.i(
+                                    "Seek",
+                                    "1.4.35(UAC) 超时补发 seekTo target=$dragTarget gen=$seekGeneration" +
+                                        "（会话重建回吐旧进度）",
+                                )
+                            }
+                        }
+                        positionGate.reseat(anchor)
+                        anchor
                     } else {
                         target
                     }

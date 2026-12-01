@@ -2,7 +2,9 @@
 
 package com.smartisan.music.playback
 
+import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioManager
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import com.smartisan.music.diagnostics.AppLog
@@ -44,6 +46,15 @@ object AudioOutputMonitor {
     /** 最近一次建立的输出流参数；尚未播放或无法探测时为 null。 */
     val spec: StateFlow<AudioOutputSpec?> = _spec.asStateFlow()
 
+    /**
+     * [1.4.40] 播放开始时打印系统音频环境快照所需的 Context。
+     * 由 PlaybackService.onCreate 调一次 attach，避免在这里持有 Activity。
+     */
+    private var appContext: Context? = null
+    fun attach(context: Context) {
+        appContext = context.applicationContext
+    }
+
     fun onAudioTrackInitialized(config: AudioSink.AudioTrackConfig) {
         val spec = AudioOutputSpec(
             sampleRateHz = config.sampleRate,
@@ -59,6 +70,43 @@ object AudioOutputMonitor {
             "output: ${spec.sampleRateHz}Hz ${spec.channelCount}ch ${spec.bitDepthLabel}" +
                 " bytes=${spec.bufferSizeBytes} offload=${spec.offload}",
         )
+        // [1.4.40·m4a 无声日志完善] 用户反馈"播放 m4a 没声音"，日志里此前只有输出规格、
+        // 没有播放瞬间的系统音量/静音态/路由，导致无法判定是 App 解码还是系统静音。
+        // 这里在每次 AudioTrack 建立（每首歌开播）打一帧完整环境快照，供下次复测定位。
+        logAudioEnvironment()
+    }
+
+    /**
+     * [1.4.40] 打印播放瞬间的系统音频环境：媒体音量、静音模式、是否在出声、输出路由设备。
+     * 全部 runCatching 包裹，任何一项取不到都不影响播放。
+     */
+    private fun logAudioEnvironment() {
+        val ctx = appContext ?: return
+        val am = runCatching {
+            ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        }.getOrNull() ?: return
+        runCatching {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+            @Suppress("DEPRECATION")
+            val muted = runCatching { am.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+            val ringer = runCatching { am.ringerMode }.getOrDefault(-1)
+            val musicActive = runCatching { am.isMusicActive }.getOrDefault(false)
+            // 输出路由：列出当前连接的输出设备类型（外放/耳机/蓝牙/UAC），
+            // 用于判定 m4a 无声是否因为路由到了非预期设备。每个设备打印 type + 是否已连接。
+            val outputDevices = runCatching {
+                am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .map { it.type.toString() }
+                    .take(8)
+            }.getOrDefault(emptyList())
+            AppLog.i(
+                "AudioOut",
+                "ENV ringer=$ringer streamMusic=$cur/$max streamMute=$muted" +
+                    " musicActive=$musicActive outputs=$outputDevices" +
+                    " appVolume=${"%.3f".format(UsbVolume.playerVolume)}" +
+                    " softGain=${"%.3f".format(UsbVolume.softwareGain())}",
+            )
+        }
     }
 
     fun clear() {

@@ -141,6 +141,8 @@ class PlaybackService : MediaLibraryService() {
     // [1.4.24·R38] 独占看门狗：开关打开后若 3 秒仍无真实 UAC 会话，把"假独占"记录在案。
     // token 用来作废过期的延迟检查（连续开关/切歌时只认最后一次）。
     private var exclusiveWatchdogToken = 0
+    // [1.4.43·切引擎独占重建] 轮询等待 DAC 重枚举 + 必要时重弹 USB 授权框的作废 token。
+    private var engineExclusiveRestoreToken = 0
     @Volatile private var exclusiveWatchdogRequestedAtMs = 0L
     @Volatile private var usbExclusiveRequestedAtMs = 0L
 
@@ -195,6 +197,15 @@ class PlaybackService : MediaLibraryService() {
      * （AudioSink 回调运行在 ExoPlayer 播放线程，直接调 Player 会触发
      *  "Player is accessed on the wrong thread" 致命错误）。 */
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * [v34·第12点残留] 通知栏播放键冷启后台首次被 AUDIO_FOCUS_LOSS 二次打断的恢复。
+     * 用户点通知播放键时记一个时间戳；若 2 秒内收到 AUDIO_FOCUS_LOSS 导致的暂停，
+     * 就延迟 600ms 复核——期间用户没主动暂停、仍处暂停态就重新 play()（ExoPlayer 会重新申请焦点）。
+     * 用时间窗兜底，避免误恢复"用户主动暂停"或"别的 App 长期抢焦点"。
+     */
+    @Volatile private var notificationPlayRequestedAtMs = 0L
+    private var focusLossRecoveryRunnable: Runnable? = null
     private val playbackStartFadeController = PlaybackStartFadeController(serviceScope)
     // [1.4.19·S07] 智能过渡控制器：切歌前淡出、切歌后淡入（默认关，开了才生效）。
     private val smartCrossfadeController = SmartCrossfadeController(serviceScope)
@@ -280,6 +291,22 @@ class PlaybackService : MediaLibraryService() {
     private var bufferingSelfHealCount = 0
     private var bufferingSelfHealMediaId: String? = null
     private val maxBufferingSelfHeal = 3
+
+    /**
+     * [1.4.42·验证后缓冲卡死] SINK_REPORT_FAULT（有声音但进度卡死）时，posMs 连续多次
+     * 完全不动的计数。R180 设计是"有声音禁止 seek"（避免打断正常上报延迟），但硬件音量
+     * 验证后恢复暂停曲目时 ring 被 flush 空、进度上报彻底卡死（用户拖进度也不动），此时
+     * 一直 action=none 就是死缓冲。达到阈值后强制 seekTo(currentPosition) 解卡一次
+     * （不改变听感，只重建进度上报），兼顾 R180 与解卡。同曲复位、切歌清零。
+     */
+    private var sinkReportFrozenCount = 0
+    private var sinkReportFrozenPosMs = -1L
+    private var sinkReportFrozenMediaId: String? = null
+    // [1.4.43·7c 缓冲卡死] 用户真机：验证后恢复 DSD 曲目一直 BUFFERING，看门狗 12s 一轮、
+    // 旧阈值 2 要 24~36s 才 seekTo，用户在 frozenCount=1(12s) 就忍不住切歌了。
+    // 拍板改为「一次即解卡」：audible（DAC 在出声）但 posMs 卡死时，首帧即 seekTo(currentPosition)
+    // 重建进度上报。同位置 seek 不改变听感（G-06 已验证），只解除上报死锁。
+    private val maxSinkReportFrozen = 1
 
     /**
      * [R182·P0·2026-11-26] 每秒一条 P 心跳帧。
@@ -396,21 +423,48 @@ class PlaybackService : MediaLibraryService() {
                 val playedRate = runCatching { UsbExclusiveSinkRef.current?.recentPlayedRate() }.getOrNull() ?: -1L
                 val audible = sinkRate > 0 && playedRate >= (sinkRate * 0.85).toLong()
                 if (audible) {
+                    val curPos = runCatching { target.currentPosition }.getOrDefault(-1L)
+                    val mid = runCatching { target.currentMediaItem?.mediaId }.getOrNull()
+                    // [1.4.42·验证后缓冲卡死] DAC 在出声(playedRate 正常)但 posMs 一直不动：
+                    // R180 认为这是"进度上报延迟"故 action=none；但硬件音量验证后恢复暂停曲目
+                    // 时 ring 被 flush 空、进度上报彻底卡死(拖进度也不动)，none 会永远卡住。
+                    // 若 posMs 连续 N 次(每次 12s)完全不动，判定真卡死 → seekTo(currentPosition)
+                    // 强制重建进度上报(同位置 seek 不改变听感)。进度恢复则立即清零。
+                    // [1.4.43·7c 一次即解卡] 新会话首帧即把 posMs 记为基线、count 置 1：
+                    // 既然已经确认 audible（DAC 在按实时速度出声）却卡在 BUFFERING 且 posMs 有效，
+                    // 首帧就满足 maxSinkReportFrozen(=1) → seekTo 解卡，不再等 24~36s。
+                    // 若下一帧 posMs 真的在推进（正常恢复）则清零，不会误伤正常播放。
+                    if (mid != sinkReportFrozenMediaId) {
+                        sinkReportFrozenMediaId = mid
+                        sinkReportFrozenPosMs = curPos
+                        sinkReportFrozenCount = if (curPos >= 0L) 1 else 0
+                    } else if (curPos >= 0L && curPos == sinkReportFrozenPosMs) {
+                        sinkReportFrozenCount++
+                    } else {
+                        sinkReportFrozenPosMs = curPos
+                        sinkReportFrozenCount = 0
+                    }
+                    val forceUnfreeze = sinkReportFrozenCount >= maxSinkReportFrozen
                     AppLog.w(
                         "Player",
                         "WD verdict=SINK_REPORT_FAULT playedRate=${playedRate}fps/${sinkRate}Hz " +
-                            "posMs=${runCatching { target.currentPosition }.getOrDefault(-1L)} " +
-                            "state=BUFFERING —— 有声音，禁止 seek/暂停（R180）",
+                            "posMs=$curPos frozen=$sinkReportFrozenCount state=BUFFERING " +
+                            (if (forceUnfreeze) "—— 进度连续卡死，强制 seekTo 解卡(1.4.42)" else "—— 有声音，先观察（R180）"),
                     )
                     AppLog.state(
                         "State", "看门狗-进度上报故障", "PlaybackService.armBufferingWatchdog",
                         mapOf(
                             "initiator" to "WATCHDOG", "verdict" to "SINK_REPORT_FAULT",
                             "playedRate" to playedRate, "sinkRate" to sinkRate,
-                            "posMs" to runCatching { target.currentPosition }.getOrDefault(-1L),
-                            "action" to "none",
+                            "posMs" to curPos, "frozenCount" to sinkReportFrozenCount,
+                            "action" to (if (forceUnfreeze) "seekTo-unfreeze" else "none"),
                         ),
                     )
+                    if (forceUnfreeze) {
+                        sinkReportFrozenPosMs = -1L
+                        sinkReportFrozenCount = 0
+                        runCatching { target.seekTo(curPos) }
+                    }
                     armBufferingWatchdog(target)   // 继续观察，等真实进度恢复或真的停摆
                     return@Runnable
                 }
@@ -570,22 +624,28 @@ class PlaybackService : MediaLibraryService() {
             // 1.3.8 路线 A：冷门容器被系统 extractor 判 3003 时，非硬解版自动回退
             // 到 ffmpeg 解码前端。markForceTranscode 后重新 prepare 会再走一次
             // DataSource.open() -> needsTranscode() 命中强制转码 -> 转 FLAC 缓存 -> 能播。
+            // [1.4.41·ALAC兜底] 4003(解码失败，vivo ALAC 96kHz c2.vivo.alac.decoder 崩)也纳入回退：
+            // 主修已让 detectColdFormat 认 alac 走转码，这里是第二道保险，防 moov 在尾部导致
+            // mime/文件头都读不到时仍崩。official 版 fallbackOnUnsupported=true 生效。
             val unsupportedContainer =
                 code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            val decodingFailed =
+                code == PlaybackException.ERROR_CODE_DECODING_FAILED
+            val needsCodecFallback = unsupportedContainer || decodingFailed
             val fallbackUri = item?.localConfiguration?.uri
             val shouldFallback =
-                unsupportedContainer &&
+                needsCodecFallback &&
                     DecodeRouter.fallbackOnUnsupported &&
                     !PlaybackPolicy.usbExclusiveActive &&
                     fallbackUri != null &&
                     !DecodeRouter.isForceTranscode(fallbackUri) &&
                     !failedId.isNullOrBlank() &&
-                    decodeFallbackIds.add(failedId!!)
+                    decodeFallbackIds.add(failedId)
             if (shouldFallback) {
                 DecodeRouter.markForceTranscode(fallbackUri)
                 AppLog.w(
                     "Player",
-                    "3003 容器不受支持 -> 自动回退 ffmpeg 解码前端: " +
+                    "${if (decodingFailed) "4003 解码失败" else "3003 容器不受支持"} -> 自动回退 ffmpeg 解码前端: " +
                         "${DecodeDiagnostics.advise(code, fallbackUri, true)}\n" +
                         "  engine=${DecodeRouter.engineId} track=${PlaybackDiagnostics.trackLine(item)}",
                 )
@@ -596,10 +656,10 @@ class PlaybackService : MediaLibraryService() {
                     pl.prepare()
                     pl.playWhenReady = true
                 }
-            } else if (unsupportedContainer) {
+            } else if (needsCodecFallback) {
                 AppLog.w(
                     "Player",
-                    "3003 容器不受支持（未回退）: " +
+                    "${if (decodingFailed) "4003 解码失败" else "3003 容器不受支持"}（未回退）: " +
                         DecodeDiagnostics.advise(code, fallbackUri, false),
                 )
             }
@@ -624,10 +684,20 @@ class PlaybackService : MediaLibraryService() {
                 // 1.3.3：重建会重新 prepare() → DataSource.open()。若此刻转码缓存还没落地，
                 // 旧链路会把原始 DFF/APE 交给 Media3 再报一次 3003「不支持格式」。
                 // open() 已堵住回退并会等待缓存；这里把重建瞬间的缓存状态打清楚便于复盘。
+                // [1.4.41·后台卡死精确日志] 补当前曲 id/pos/前后台状态/距切换时长：
+                // 用户反馈"两引擎都后台卡死"，旧日志只有 error=1003 与哨兵进度，看不出
+                // 卡在哪首、是否落在 3 秒冻结窗。加这些字段后可直接对上"1003→冻结跳过→
+                // 3 秒自救"完整链。只补日志、不改写重建行为（深水区，用户拍板不冒险改）。
+                val stuckPos = failedPlayer?.currentPosition ?: -1L
+                val stuckFg = com.smartisan.music.MusicApplication.isForeground
+                val stuckSinceFg = SystemClock.elapsedRealtime() -
+                    com.smartisan.music.MusicApplication.lastForegroundChangeAtMs
                 AppLog.w(
                     "Usb",
                     "player stuck on exclusive output -> rebuild and resume\n" +
-                        "  transcode=${ApeTranscoder.describe(this@PlaybackService, item?.localConfiguration?.uri)}",
+                        "  transcode=${ApeTranscoder.describe(this@PlaybackService, item?.localConfiguration?.uri)}\n" +
+                        "  track=${failedId ?: "?"} posMs=$stuckPos fg=$stuckFg" +
+                        " sinceFgChange=${stuckSinceFg}ms",
                 )
                 rebuildOutput("stuck recover", delayMs = 400L)
                 return
@@ -906,6 +976,53 @@ class PlaybackService : MediaLibraryService() {
                     "intent" to (PlaybackIntentAudit.consumeRecentTicket() ?: "none"),
                 ),
             )
+            // [v34·第12点残留] 通知栏播放键触发 play 后，冷启后台首次常被系统
+            // AUDIO_FOCUS_LOSS(2) 在 20~50ms 内二次打断 → 刚起来的播放被永久暂停，
+            // 但通知图标已画成播放态（画在 playWhenReady 中间态）。这里在焦点丢失暂停时
+            // 排一次延迟复核：由通知 play 发起、期间用户没主动暂停、复核时仍是暂停态，
+            // 就重新 play()（ExoPlayer 重新申请焦点），并刷新通知图标。
+            // [1.4.36·第11点修复] 旧实现用 `sinceRequest in 0..2000L` 墙钟窗口判据，但复核
+            // postDelayed(600ms) 在 USB 独占/缓冲主线程拥塞下实测延迟到 2490ms 才执行，
+            // 延迟本身 >2000ms 把自己判出局 → 从不重新 play（1.4.35 真机铁证）。
+            // 正解：用 token 相等判定，不依赖易受拥塞影响的墙钟差值。token 由通知 play
+            // 置位（:3098）、用户主动暂停清零（:3092）；只要 token 未被改动且此刻仍未播，
+            // 就认为用户仍想播 → 重新 play()。另保留 30s 宽松上限仅防极端陈旧请求。
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                val requestToken = notificationPlayRequestedAtMs
+                val sinceRequest = SystemClock.elapsedRealtime() - requestToken
+                if (requestToken > 0L && sinceRequest >= 0L && sinceRequest <= 30_000L) {
+                    focusLossRecoveryRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val recover = Runnable {
+                        focusLossRecoveryRunnable = null
+                        val p = player
+                        // 真值：token 未被用户主动暂停清零、期间没新请求（值未变）、此刻仍未播。
+                        // 不再用 elapsed<=2000ms —— 那正是延迟自行出局的根因。
+                        if (p != null && !p.isPlaying &&
+                            notificationPlayRequestedAtMs == requestToken
+                        ) {
+                            AppLog.i(
+                                "Player",
+                                "焦点丢失复核：通知 play 后 ${SystemClock.elapsedRealtime() - requestToken}ms" +
+                                    " 仍被焦点压住，重新 play() 申请焦点 token=$requestToken",
+                            )
+                            PlaybackIntentAudit.play(p, "通知栏·焦点丢失恢复")?.play()
+                            refreshNotificationButtons()
+                            // 只恢复一次：清零 token，避免重新 play 后若再焦点丢失无限重排。
+                            notificationPlayRequestedAtMs = 0L
+                        } else {
+                            // token 变了 = 用户主动暂停或有新请求，交给那条路径处理，不动 token。
+                            AppLog.i(
+                                "Player",
+                                "焦点丢失复核：已恢复或用户已主动暂停/新请求，撤销 token=$requestToken" +
+                                    " current=${notificationPlayRequestedAtMs}",
+                            )
+                        }
+                    }
+                    focusLossRecoveryRunnable = recover
+                    mainHandler.postDelayed(recover, 600L)
+                    AppLog.i("Player", "焦点丢失：通知 play 后 ${sinceRequest}ms 被打断，排 600ms 复核恢复 token=$requestToken")
+                }
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -916,6 +1033,9 @@ class PlaybackService : MediaLibraryService() {
                     "state=${playbackStateName(pl.playbackState)} pos=${pl.currentPosition} " +
                     "isUsb=${UsbDac.isActive}",
             )
+            // [v34·第12点残留] 通知图标跟随真实 isPlaying 稳定态刷新，不再只画在
+            // playWhenReady 的中间态上（否则焦点丢失暂停后图标仍显示播放、误导用户）。
+            refreshNotificationButtons()
         }
     }
 
@@ -975,6 +1095,13 @@ class PlaybackService : MediaLibraryService() {
                 smartCrossfadeController.cancel(player)
             }
         }
+
+        // [1.4.42·方向B] shuffle 变化即时同步给真混音桥（覆盖通知栏/UI/队列所有切换途径）：
+        // 只有随机播放才允许 crossfade 叠加，切回顺序播放立即停止叠加、走 gapless。
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            BassCrossfadeQueue.shuffleEnabled = shuffleModeEnabled
+            AppLog.i("BassXfade", "shuffleModeEnabled=$shuffleModeEnabled → crossfadeAllowed=${BassCrossfadeQueue.crossfadeAllowed()}")
+        }
     }
 
     /** [1.4.20·P1] 后台读当前曲的 ReplayGain 标签，注入 PcmDsp/BASS 增益链。 */
@@ -1001,6 +1128,9 @@ class PlaybackService : MediaLibraryService() {
             pl.getMediaItemAt(idx + 1).localConfiguration?.uri
         } else null
         BassCrossfadeQueue.update(current, nextUri)
+        // [1.4.42·方向B] 同步随机播放状态给真混音桥：仅随机播放才允许 crossfade 叠加，
+        // 顺序播放（专辑/Live）走 gapless 尊重歌曲自带淡入淡出。
+        BassCrossfadeQueue.shuffleEnabled = pl.shuffleModeEnabled
         // [1.4.20·Morvanium] 智能过渡开启时后台预分析当前曲与下一曲（切歌即预热，读尾部时零阻塞）。
         if (com.smartisan.music.data.settings.SmartCrossfadeStore.currentEnabled() && BassEngine.isReady) {
             serviceScope.launch(Dispatchers.IO) {
@@ -1072,6 +1202,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         AppLog.sessionStart(this)
+        // [1.4.40·m4a 无声日志完善] 让 AudioOutputMonitor 能在开播时打印系统音量/静音/路由快照。
+        AudioOutputMonitor.attach(this)
         ApeTranscoder.logCacheSummary(this)
         playbackStatsRepository = PlaybackStatsRepository.getInstance(this)
         favoriteRepository = FavoriteSongsRepository.getInstance(this)
@@ -1086,6 +1218,18 @@ class PlaybackService : MediaLibraryService() {
         localAudioLibrary.onMediaIdRemapped = { mapping ->
             serviceScope.launch(Dispatchers.IO) {
                 MediaIdRemapper.remap(this@PlaybackService, mapping)
+            }
+        }
+        // [1.4.42·一诺千年根因] 后台标签回填写回索引+覆盖层后，通知 MediaBrowser 客户端
+        // 重新读取曲库列表（libraryChildrenVersion++ → LaunchedEffect 重跑）。
+        // 必须在主线程调用 notifyChildrenChanged（与其余 notify 点同口径）。
+        localAudioLibrary.onLibraryMetadataChanged = {
+            serviceScope.launch(Dispatchers.Main.immediate) {
+                mediaLibrarySession?.notifyChildrenChanged(
+                    LocalAudioLibrary.ROOT_ID,
+                    Int.MAX_VALUE,
+                    null,
+                )
             }
         }
         playbackSettingsStore = PlaybackSettingsStore(this)
@@ -1157,6 +1301,14 @@ class PlaybackService : MediaLibraryService() {
         enginePlayer.addListener(smartCrossfadePlayerListener)
         (enginePlayer as? ExoPlayer)?.addAnalyticsListener(PlaybackDiagnosticsListener { this })
 
+        // [1.4.43·验证自动暂停] 注入"暂停当前歌曲"回调：播放中点硬件音量验证时，
+        // UsbVolumeProbe 先调它暂停歌曲（G-15 翻转 userExplicitlyPaused→G-51 挡歌曲 PCM），
+        // 再播测试音，用户不必手动退回先暂停。切引擎重建后 requestPause 闭包仍读 player 字段，
+        // 指向新 player，无需重复注入。
+        com.smartisan.music.playback.UsbVolumeProbe.requestPause = {
+            PlaybackIntentAudit.trace("硬件音量验证：自动暂停当前歌曲") { player?.pause() }
+        }
+
         listeningMemoryStore = ListeningMemoryStore(this)
         enginePlayer.addListener(memoryListener)
         startMemoryPlayTimeTicker()
@@ -1199,7 +1351,15 @@ class PlaybackService : MediaLibraryService() {
             PlaybackStartFadePlayer(enginePlayer, playbackStartFadeController, smartCrossfadeController),
             PlaybackLibrarySessionCallback(),
         )
-            .setSessionActivity(createSessionActivityPendingIntent())
+            // [1.4.39·⑥] 关大按钮走系统媒体卡片(ChuiziNotificationProvider 继承 media3 默认实现)，
+            // 而 media3 1.10.1 的 createNotification() 是 final、getNotification() 私有且硬编码
+            // builder.setContentIntent(session.getSessionActivity())（反编译 createNotification 偏移
+            // 410-413 铁证），发生在 addNotificationActions 之后、无法用可 override 的方法覆盖。
+            // 因此点通知文字/空白的跳转完全由 sessionActivity 决定。改为回原页 PI（与开大按钮的
+            // onOpenApp 一致），让关大按钮时点文字也"回到 App 上次页面"，修复"被硬拽进大播放页"。
+            // 代价：锁屏/媒体面板点同样回原页——这与用户明确诉求一致，且开大按钮本就如此，
+            // 两种模式行为统一，不再割裂。
+            .setSessionActivity(createAppResumePendingIntent())
             .setBitmapLoader(artworkBitmapLoader)
             .setPeriodicPositionUpdateEnabled(true)
             .build()
@@ -2024,7 +2184,18 @@ class PlaybackService : MediaLibraryService() {
             val renderers = engineRenderersFactory ?: return
             val sourceFactory = engineMediaSourceFactory ?: return
             val attrs = engineAudioAttributes ?: return
-            val loadControl = playbackLoadControl ?: return
+            // [1.4.43·切引擎1004根治] 绝不能把旧的 LoadControl 实例复用给新 player：
+            // ExoPlayer 的 DefaultLoadControl 在 onPrepared 时绑定创建它的 player 的 playback
+            // looper，同一个 LoadControl 给两个 looper 不同的 player 用会抛
+            // "Players that share the same LoadControl must share the same playback thread"
+            // → error 1004 → 弹"播放失败"+暂停（真机 03:18/03:20/03:24 各一次）。
+            // 新 player 配全新的 allocator + LoadControl，旧的随 oldPlayer.release() 一起废弃。
+            val newAllocator =
+                androidx.media3.exoplayer.upstream.DefaultAllocator(
+                    true,
+                    androidx.media3.common.C.DEFAULT_BUFFER_SEGMENT_SIZE,
+                )
+            val loadControl = TunableLoadControl(newAllocator)
             val oldPlayer = player ?: return
 
             // 1) 保存当前队列、索引、进度、播放意图
@@ -2095,6 +2266,8 @@ class PlaybackService : MediaLibraryService() {
                 loadControl = loadControl,
                 audioAttributes = attrs,
             )
+            // 字段指向新内核的 LoadControl（后续 setRelaxedForTranscode 等按新 player 生效）
+            playbackLoadControl = loadControl
             player = newPlayer
             newPlayer.repeatMode = savedRepeat
             newPlayer.shuffleModeEnabled = savedShuffle
@@ -2188,7 +2361,70 @@ class PlaybackService : MediaLibraryService() {
             AppLog.w("Player", "1.4.18 播放内核重建失败，保留现状: ${t.message}")
         } finally {
             rebuildingForEngine = false
+            // [1.4.42·切引擎独占掉] 切引擎前主动 reset 归还 USB 设备（2184 行）会把独占关掉，
+            // usbExclusiveActive 置 false；新内核 configure 时并未自动重开 UAC（日志实证
+            // 切完停在 route=SHARED、开关 exclusivePref 仍 true）。延迟一个重绑窗口后，若用户
+            // 仍开着独占开关却没真独占，复用 refreshUsbRoute 的完整恢复逻辑（forceReopen +
+            // rebuild 兜底 + watchdog），把独占重建回来。延迟是等 X03 reset 窗口稳定，避开
+            // 刚 reset 时的 NO_DEVICE；prefChanged=true 让它走"用户开关"路径强制重算。
+            if (usbExclusivePref && !usbExclusiveActive) {
+                // [1.4.43] 旧的 600ms 一次性 refreshUsbRoute 在真机上失败：reset 后 DAC 重枚举
+                // 窗口更长，600ms 时 deviceList 仍空（dacFound=false → NO_DEVICE → 独占没重建）。
+                // 改为轮询等待 DAC 重新出现，必要时重弹 USB 授权框，拿到后再重建独占。
+                restoreExclusiveAfterEngineChange()
+            }
         }
+    }
+
+    /**
+     * [1.4.43·第八点切引擎独占重建] 切引擎前主动 reset 归还 USB，重枚举窗口比旧的 600ms 更长。
+     * 真机日志（2026-12-02 vivo）：600ms 后 `dacFound=false → uac unavailable NO_DEVICE`，
+     * 且重枚举事件被「忽略自发达成」逻辑吃掉，独占永久丢失、只能切歌。
+     *
+     * 修法（用户思路 + 联网查证 Android 10+ USB 权限机制）：
+     *  1) 每 300ms 轮询 deviceList，等 DAC 重新枚举出来（最多 ~4.2s，避开刚 reset 的 NO_DEVICE）；
+     *  2) 找到 DAC 后若 `hasPermission=false`（env 快照 perm=false），调 [UsbDac.ensure] 重弹
+     *     「允许 App 访问 USB 设备」授权框，用户点确定后再继续；
+     *  3) 权限就绪后调 `refreshUsbRoute(prefChanged=true)` 重建独占（forceReopen + 看门狗兜底）。
+     * 用 [engineExclusiveRestoreToken] 作废过期轮询（连续切引擎/关独占时只认最后一次）。
+     */
+    private fun restoreExclusiveAfterEngineChange() {
+        val token = ++engineExclusiveRestoreToken
+        var attempts = 0
+        val maxAttempts = 14 // 14 * 300ms ≈ 4.2s
+        fun poll() {
+            mainHandler.postDelayed({
+                if (token != engineExclusiveRestoreToken) return@postDelayed
+                if (!usbExclusivePref) return@postDelayed
+                if (usbExclusiveActive) return@postDelayed // 已被别的路径重建，收工
+                attempts++
+                val mgr = getSystemService(Context.USB_SERVICE) as? UsbManager
+                val dac = mgr?.let { UsbDac.findDac(it) }
+                if (dac == null) {
+                    if (attempts < maxAttempts) poll()
+                    else AppLog.w("Usb", "1.4.43 切引擎独占重建：等 DAC 重枚举 ${attempts}次仍未见设备，放弃")
+                    return@postDelayed
+                }
+                // DAC 回来了：确认权限（没有则重弹授权框让用户点确定）
+                val granted = UsbDac.hasPermission(applicationContext)
+                if (!granted) {
+                    AppLog.i("Usb", "1.4.43 切引擎独占重建：DAC 已回来但权限丢失，重弹 USB 授权框")
+                    UsbDac.ensure(applicationContext) { dev ->
+                        if (token != engineExclusiveRestoreToken) return@ensure
+                        if (dev != null) {
+                            AppLog.i("Usb", "1.4.43 USB 授权已重新授予，重建独占")
+                            refreshUsbRoute(prefChanged = true)
+                        } else {
+                            AppLog.w("Usb", "1.4.43 USB 授权被拒/失败，独占保持关闭")
+                        }
+                    }
+                } else {
+                    AppLog.i("Usb", "1.4.43 切引擎独占重建：DAC 已回来且权限有效，重建独占")
+                    refreshUsbRoute(prefChanged = true)
+                }
+            }, if (attempts == 0) ExclusiveRebindDelayMs else 300L)
+        }
+        poll()
     }
 
     override fun onGetSession(
@@ -3038,8 +3274,14 @@ class PlaybackService : MediaLibraryService() {
                 // 播到结尾后 playWhenReady 可能仍是 true、但 playbackState=ENDED，
                 // 只调 play() 不会重播，必须先把位置拉回开头。
                 if (wasReady) {
+                    // [v34·第12点] 用户主动暂停：清零焦点恢复窗口，防止误恢复。
+                    notificationPlayRequestedAtMs = 0L
+                    focusLossRecoveryRunnable?.let { mainHandler.removeCallbacks(it) }
+                    focusLossRecoveryRunnable = null
                     PlaybackIntentAudit.pause(playbackPlayer, "通知栏·播放/暂停键")?.pause()
                 } else {
+                    // [v34·第12点] 记录通知 play 时刻，供焦点丢失后 2 秒内复核恢复。
+                    notificationPlayRequestedAtMs = SystemClock.elapsedRealtime()
                     if (stateBefore == Player.STATE_ENDED) {
                         playbackPlayer.seekToDefaultPosition()
                     }

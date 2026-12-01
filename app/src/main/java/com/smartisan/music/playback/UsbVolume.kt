@@ -178,9 +178,15 @@ object UsbVolume {
             return UsbVolumeMode.HARDWARE
         }
         val chosen = UsbVolumeModeStore.current()
+        // [1.4.35·硬件音量模式满档修复] 旧实现只要是 HARDWARE 就判 hardwareSupported=true 走硬件，
+        // 而 hardwareSupported 仅凭描述符探测到控件就置位（TEARS DSP 探测写回读失败=
+        // UNAVAILABLE/DETECTED 时仍为 true）→ 用户选硬件音量后被锁在 DAC 满档、软件音量调不动。
+        // 修法：走 HARDWARE 必须"写回读验证过或 L3 试音确认过"（hardwareVerifiedForZeroLoss），
+        // 否则回退 DIGITAL（软件音量可调）。用户已拍板从严、接受误伤、可走 L3 试音自救。
+        val hardwareTrusted = hardwareSupported && hardwareVerifiedForZeroLoss()
         return when (chosen) {
-            UsbVolumeMode.AUTO -> if (hardwareSupported) UsbVolumeMode.HARDWARE else UsbVolumeMode.DIGITAL
-            UsbVolumeMode.HARDWARE -> if (hardwareSupported) UsbVolumeMode.HARDWARE else UsbVolumeMode.DIGITAL
+            UsbVolumeMode.AUTO -> if (hardwareTrusted) UsbVolumeMode.HARDWARE else UsbVolumeMode.DIGITAL
+            UsbVolumeMode.HARDWARE -> if (hardwareTrusted) UsbVolumeMode.HARDWARE else UsbVolumeMode.DIGITAL
             UsbVolumeMode.DIGITAL -> UsbVolumeMode.DIGITAL
         }
     }
@@ -205,7 +211,8 @@ object UsbVolume {
 
     /** 拒绝零损失的硬件侧原因（诊断/开关拦截提示用）。 */
     fun zeroLossHardwareGateReason(): String = when {
-        hardwareVerification == HardwareVerification.VERIFIED -> "OK(L2 write-verify)"
+        // [v34] VERIFIED 现在只由 L3 试音通过赋值，文案同步（不再写 L2 write-verify 误导）。
+        hardwareVerification == HardwareVerification.VERIFIED -> "OK(L3 audio-loopback confirmed)"
         hardwareVerification == HardwareVerification.DETECTED && UsbVolumeProbe.isL3Verified() ->
             "OK(L3 audio-loopback confirmed)"
         hardwareVerification == HardwareVerification.DETECTED ->
@@ -243,7 +250,12 @@ object UsbVolume {
                 lastLoggedVolume = cur
                 AppLog.d(TAG, "system volume -> $cur/$max (${"%.1f".format(fractionToDb(frac))} dB)")
             }
-            applyFraction(frac, immediate = frac <= 0f, source = "system-sync")
+            // [1.4.43·调音量响应及时] 用户按音量键/拖滑杆是主动操作，要求耳机音量即时跟随。
+            // 旧版只有降到 0 档才 immediate=true，其余走 SmoothVolumeHandoff 的多步 RAMP
+            // 渐变（RAMP_MS 分 N 步 delay）→ 调完音量要过一会儿才变化（用户实测花海）。
+            // 系统音量变化统一 immediate=true 跳过渐变，按键/滑杆即时生效；
+            // 平滑接力仍保留给 App 内部场景（淡入淡出等），不牺牲那些场景。
+            applyFraction(frac, immediate = true, source = "system-sync")
         }
     }
 
@@ -257,7 +269,19 @@ object UsbVolume {
         lastLoggedVolume = -1 // 让下一次 syncSystemVolume 的日志如实记录真实系统值
         val db = fractionToDb(frac)
         currentDb = db
-        val mode = effectiveMode()
+        var mode = effectiveMode()
+        // [1.4.36·DAC问题③核心·验证自证陷阱修复] 硬件音量验证（L3 试音）期间，测试音协程
+        // 已把软件增益置满（UsbVolumeProbe 里 setSoftwareGain(1f)）。此时必须让音量键作用于
+        // DAC 硬件控件，用户听到的变化才真实反映硬件音量。1.4.35 这里走 effectiveMode()=
+        // DIGITAL（未 VERIFIED 回退）→ 音量键只改数字增益、能调，用户据此点"通过"后切
+        // HARDWARE 锁死数字 → 假阳性 DAC 硬件写不进 → 彻底调不了（自我欺骗死循环）。
+        // 修法：验证期（PLAYING）强制走硬件写入分支，声音变化来自硬件；数字域保持满档不干扰。
+        // [1.4.42·按音量键致测试音无声] 旧判断只认 PLAYING：测试音播完进入 AWAIT_CONFIRM
+        // 后用户仍在弹窗里按音量键"验证响度变化"，此时 verifyingTone=false → mode 回退
+        // DIGITAL → 系统音量被按到 0 就数字静音、测试音无声。改用 isVerifying() 覆盖整个
+        // 验证流程（PLAYING/AWAIT_CONFIRM/VERIFIED），按键始终作用于 DAC 硬件音量。
+        val verifyingTone = UsbVolumeProbe.isVerifying()
+        if (verifyingTone) mode = UsbVolumeMode.HARDWARE
         hardwareActive = mode == UsbVolumeMode.HARDWARE
         val h = handoff
         // [1.4.30·R183③] 落点要能被证明：硬件模式写没写成、有没有降级、数字增益多少。
@@ -350,13 +374,21 @@ object UsbVolume {
         val ok = runCatching { sink.probeHardwareVolume() }.getOrDefault(false)
         val probeMs = SystemClock.elapsedRealtime() - started
         hardwareSupported = ok
-        // [1.4.32·A5/R170] 三态改由探测级别决定，不再用 probeMs<=1 猜：
-        // 旧判据把"响应极快但已完成写回读"的好 DAC 误降成 DETECTED，又把"没验证"的当 VERIFIED。
-        // 现在以 Sink 记录的 probeLevel 为准：L2=写两电平回读跟随=VERIFIED；L1=仅探测到控件
-        // （描述符命中 FU 但没走通写回读）=DETECTED；L0=没有控件/探测失败=UNAVAILABLE。
+        // [1.4.39·④] 新会话建立时先做换设备判定：同设备切歌/rebuild 保留已通过的 L3 结论，
+        // 真换了 DAC 才清掉要求重验（R161②）。必须在下面读 isL3Verified 之前做。
+        // [1.4.41·验证态保持根因] 指纹改用 stableId(VID:PID:序列号)，不再用 deviceName
+        // (/dev/bus/usb/001/002 重枚举变 003 被误判换设备，切引擎后 VERIFIED 被清)。
+        runCatching { UsbVolumeProbe.onSessionReady(runCatching { sink.stableId }.getOrNull()) }
+        // [v34·第1点从严] 放行凭证从 L2 收紧到 L3 真值（用户拍板"误伤就误伤，大不了再走一次试音"）：
+        // 旧判据 level>=2（L2 写两电平回读跟随）就置 VERIFIED → 假阳性 DAC（TEARS DSP：
+        // 写进去+回读跟随，模拟输出却不变）也拿到 VERIFIED，零损失闸门形同虚设、锁满档白噪伤耳。
+        // 现在 VERIFIED **只认 L3 音频域闭环试音通过**（用户亲耳确认音量真变）；
+        // L2 写回读通过、L1 仅探测到控件一律降为 DETECTED（可试听、不可直接放行零损失，
+        // 且 L3 验证入口对 DETECTED 可见，用户可自救）；L0/探测失败=UNAVAILABLE。
         val level = runCatching { sink.hardwareProbeLevel }.getOrDefault(if (ok) 2 else 0)
         hardwareVerification = when {
-            level >= 2 || (ok && runCatching { sink.hardwareVolumeVerified }.getOrDefault(false)) ->
+            // 只有 L3 试音通过才算真验证。
+            runCatching { UsbVolumeProbe.isL3Verified() }.getOrDefault(false) ->
                 HardwareVerification.VERIFIED
             level >= 1 || ok -> HardwareVerification.DETECTED
             else -> HardwareVerification.UNAVAILABLE
@@ -380,10 +412,20 @@ object UsbVolume {
         hardwareVerification = HardwareVerification.UNAVAILABLE
         hardwareActive = false
         _sessionActive.value = false
-        // [1.4.32·A4] L3 音频域闭环结论绑定具体 DAC 会话，换设备/重连必须重验，
+        // [1.4.32·A4] L3 音频域闭环结论绑定具体 DAC 会话，换设备必须重验，
         // 否则上一台"音量真能变"的结论会错误放行新设备上的零损失。
-        UsbVolumeProbe.reset()
-        AppLog.i(TAG, "session closed, hwVol + L3 reset")
+        // [1.4.36·DAC问题②] 验证进行中（PLAYING/AWAIT_CONFIRM）不得重置：坏通道 DAC 在测试音
+        // 6 秒窗口内反复 session lost，若每次都 reset 会让状态卡在 NOT_DONE、协程进不了
+        // AWAIT_CONFIRM → 弹窗「通过/失败」按钮永不出现。
+        // [1.4.39·④] VERIFIED 也在保留名单：切歌/rebuild 会短暂关会话再重建，那是同一台 DAC，
+        // 刚点通过的结论不该被清（用户实测"验证通过却调不了硬件音量"）。真换设备由 onSessionReady
+        // 里的 deviceName 比对负责清除，这里不动。isVerifying() 已包含 VERIFIED。
+        if (UsbVolumeProbe.isVerifying()) {
+            AppLog.i(TAG, "session closed，但 L3 验证态有效（${UsbVolumeProbe.state.value.name}），保留不清")
+        } else {
+            UsbVolumeProbe.reset()
+            AppLog.i(TAG, "session closed, hwVol + L3 reset")
+        }
     }
 
     /** 用户切换音量模式：按新模式重新施加一次当前音量。 */

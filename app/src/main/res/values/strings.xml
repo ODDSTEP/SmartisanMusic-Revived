@@ -247,10 +247,10 @@
     <string name="usb_new_engine_risk_message">此引擎为实验功能，部分 USB 解码器上可能出现闪退、杂音、卡顿等问题。确定要开启吗？如遇问题，可回到本页关闭此开关即可恢复。</string>
     <string name="usb_new_engine_risk_confirm">确定开启</string>
     <string name="usb_new_engine_risk_cancel">取消</string>
-    <!-- 1.4.19 S07：智能过渡（自动混音） -->
+    <!-- 1.4.19 S07 智能过渡 / 1.4.42 方向B：gapless优先 + 交叉淡化可选 -->
     <string name="smart_crossfade">智能过渡</string>
-    <string name="smart_crossfade_desc_on">已开启：自动播到结尾时，用 Morvanium 策略（节拍/能量分析）做真双曲交叉淡化；手动点下一首用平滑淡入淡出。开启后主流格式改走 BASS 流式解码（不落磁盘缓存）。</string>
-    <string name="smart_crossfade_desc_off">已关闭：切歌为原来的直接切换。</string>
+    <string name="smart_crossfade_desc_on">已开启：随机播放时在歌曲间做交叉淡化（消除死寂）；顺序播放（专辑/Live）始终无缝衔接、尊重歌曲自带的淡入淡出与尾部静音，不叠加不淡化。</string>
+    <string name="smart_crossfade_desc_off">已关闭（推荐听专辑/Live）：所有切歌都走无缝衔接，尊重歌曲原本的淡入淡出与结尾静音，播放器不做任何额外淡化。</string>
     <string name="smart_crossfade_duration">过渡时长</string>
     <string name="smart_crossfade_duration_value">%1$d 秒</string>
     <string name="status_bar_immersive">状态栏沉浸</string>
@@ -297,7 +297,10 @@
     <string name="monet_sub_switch_hint">需先开启「莫奈取色」</string>
     <!-- [1.4.29·R125] 空白区统一加深 -->
     <string name="monet_deep_background">空白区统一加深</string>
-    <string name="monet_deep_background_hint">需先开启「莫奈取色」和「背景莫奈化」</string>
+    <!-- [v34] 只依赖「背景莫奈化」，不再看莫奈取色主开关 -->
+    <string name="monet_deep_background_hint">需先开启「背景莫奈化」</string>
+    <!-- [v34·G] 播放栏按钮莫奈化：独立开关，默认关、完全独立 -->
+    <string name="monet_playback_button">播放栏按钮莫奈化</string>
     <string name="monet_deep_background_desc_on">已开启：全 App 所有页面的空白区（竖纹区）统一用暗档，与白卡片分层更明显</string>
     <string name="monet_deep_background_desc_off">已关闭：只有「更多」和「设置」页的空白区是暗档，其余页面保持正常档</string>
     <!-- [1.4.24·R23] M3 固定主题下三个莫奈开关置灰的原因，显示在开关左侧、不占额外行高 -->
@@ -316,8 +319,8 @@
     <string name="usb_zero_loss_rejected_hw">当前 DAC 的硬件音量未通过写入验证，开启零损失有满档爆音伤耳风险，已阻止开启。请换用支持硬件音量的 DAC，或关闭 USB 独占。</string>
     <string name="usb_hw_verify_title">硬件音量验证</string>
     <string name="usb_hw_verify_entry">验证音量是否真的可控（推荐开零损失前做）</string>
-    <string name="usb_hw_verify_desc">检测到音量控件，但还没验证它是否真能改变输出响度。\n\n点「播放测试音」会先暂停播放，用 -20dB 音量播放 2 秒测试音；播放期间请按音量键或拖动音量条：\n• 如果耳机里音量明显变大变小 → 点「音量可变，验证通过」；\n• 如果音量完全不变、一直是满档 → 点「音量不变，验证失败」，先不要开零损失。\n\n这一步是为了防止"显示硬件可用、实际调不动"导致零损失下满档爆音伤耳。</string>
-    <string name="usb_hw_verify_play">播放测试音（2 秒）</string>
+    <string name="usb_hw_verify_desc">检测到音量控件，但还没验证它是否真能改变输出响度。\n\n点「播放测试音」会先暂停播放，用 -20dB 音量播放 6 秒测试音；播放期间请按音量键或拖动音量条：\n• 如果耳机里音量明显变大变小 → 点「音量可变，验证通过」；\n• 如果音量完全不变、一直是满档 → 点「音量不变，验证失败」，先不要开零损失。\n\n这一步是为了防止"显示硬件可用、实际调不动"导致零损失下满档爆音伤耳。</string>
+    <string name="usb_hw_verify_play">播放测试音（6 秒）</string>
     <string name="usb_hw_verify_pass">音量可变，验证通过</string>
     <string name="usb_hw_verify_fail">音量不变，验证失败</string>
     <string name="usb_hw_verify_playing">测试音播放中，请同时调节音量…</string>
@@ -417,7 +420,7 @@
     <string name="gain_clipped">削波样本</string>
     <string name="gain_clipped_value">%1$d 个</string>
     <string name="gain_no_signal">无信号</string>
-    <string name="smart_crossfade_morvanium_note">开启后可体验智能过渡：自动播到结尾时用 Morvanium 策略（节拍/能量分析）做真双曲交叉淡化；手动点下一首用平滑淡入淡出。</string>
+    <string name="smart_crossfade_morvanium_note">无缝优先：顺序播放保持歌曲原样；仅随机播放时启用交叉淡化，把上一首的结尾与下一首的开头平滑叠接。</string>
 
     <!-- [补实现·参考包0.3.0] 桌面图标切换 -->
     <string name="app_icon">应用图标</string>

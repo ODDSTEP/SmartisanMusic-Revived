@@ -106,6 +106,8 @@
     <string name="usb_exclusive_direct_unavailable">系统直读版不支持</string>
     <string name="usb_exclusive_direct_locked">不可用</string>
     <string name="usb_exclusive_direct_note">切到双路/流式引擎可用独占</string>
+    <!-- 1.4.35：音频输出卡片下方小字，说明独占为何"开开关后立即显示未建立" -->
+    <string name="usb_exclusive_establish_hint">提示：打开 USB 独占后，需播放一首歌才会真正建立独占输出；在此之前下方会显示「未建立」，属正常，播放后即变为「独占输出中」。</string>
     <!-- 独占期间的音量模式 -->
     <string name="usb_volume_mode">音量模式</string>
     <string name="usb_volume_mode_software">软件音量</string>

@@ -151,9 +151,16 @@ internal class BassPcmDataSource(
         progressDone.set(false)
 
         // 4) seek（DataSpec.position 含 44 字节头）。
+        // [v34·第14点真混音激活根治] 旧代码 seek 后没同步 bytesRead——它仍是 0，
+        // 于是 read() 里 `remaining = dataLength - bytesRead` 被算成「全曲长度」，
+        // 永远落不进 `remaining in 1L..fadeBytes` 的尾部窗口 → 真混音从不激活
+        // （日志：用户拖到 199789ms 接近歌尾，BassPcmDataSource 却以为还在歌头）。
+        // seek 后把 bytesRead 校正到已播字节，remaining 才反映真实剩余，进入窗口激活真混音。
         if (dataSpec.position > 44L) {
-            val sec = (dataSpec.position - 44L) / (sampleRate.toLong() * channels * 4L).toDouble()
+            val pcmBytesPerSecSeek = sampleRate.toLong() * channels * 4L
+            val sec = (dataSpec.position - 44L) / pcmBytesPerSecSeek.toDouble()
             s.seekSec(sec)
+            bytesRead = (sec * pcmBytesPerSecSeek).toLong().coerceIn(0L, dataLength)
         }
         // [1.4.20·路径A] 若本曲是上一首交叉淡化淡入的，跳过已在淡化中播过的开头，
         // 避免 intro 被重复播放（真 crossfade 的关键闭环）。
@@ -233,7 +240,10 @@ internal class BassPcmDataSource(
         // 此时智能过渡仍生效（SMC 音量包络那条链独立），只是不让 mixer 碰衍生 handle。
         val playbackModeActive = BassDspConfig.reverseEnabled() || BassDspConfig.playbackSpeedX100() != 100
         // 判断是否进入交叉淡化窗口：智能过渡开 + 未试过 + 剩余 ≤ 淡化时长 + 有下一曲。
-        if (!xfadeAttempted && !playbackModeActive && SmartCrossfadeStore.currentEnabled() && dataLength > 0L) {
+        if (!xfadeAttempted && !playbackModeActive &&
+            BassCrossfadeQueue.crossfadeAllowed() && // [1.4.42·方向B] 开关开且随机播放才叠加；顺序播放走 gapless
+            dataLength > 0L
+        ) {
             val remaining = dataLength - bytesRead
             val fadeBytes = SmartCrossfadeStore.currentDurationSec() * sampleRate.toLong() * channels * 4L
             if (remaining in 1L..fadeBytes) {

@@ -629,6 +629,8 @@ private fun FolderDirectoryRow(
         animateFloatAsState(if (editMode) 1f else 0f, tween(200), label = "Directory edit controls")
     var pendingHidden by remember(entry.key) { mutableStateOf<Boolean?>(null) }
     val eyeTime = remember(entry.key) { Animatable(300f) }
+    // [1.4.35·眼睛连点写库终态] 每次点击先 cancel 旧动画协程，只有最后一次落库。
+    var eyeJob by remember(entry.key) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     LaunchedEffect(entry.hidden) { if (pendingHidden == entry.hidden) pendingHidden = null }
     val displayedHidden = pendingHidden ?: entry.hidden
     val brightAlpha by
@@ -767,25 +769,25 @@ private fun FolderDirectoryRow(
                         frame,
                         stringResource(R.string.hide_dir_content_description),
                         onClick = {
-                            // 眨眼期间不接受第二次点击：一次点击对应一次状态跃迁，
-                            // 否则连点会让帧序列从头重播、看起来像抽搐。
-                            if (pendingHidden == null) {
-                                val hidden = !displayedHidden
-                                pendingHidden = hidden
-                                Toast.makeText(
-                                        context.applicationContext,
-                                        resources.getString(
-                                            if (hidden) R.string.hiden_dir else R.string.shown_dir,
-                                        ),
-                                        Toast.LENGTH_SHORT,
-                                    )
-                                    .show()
-                                onVisibilityChange(hidden)
+                            // [v34-B·连点不吞] 去掉 pendingHidden==null 门槛：眨眼期间连点每次都响应、
+                            // 以动画中的目标取反切换。snapTo 打断旧动画，只有最后一次点击落库，终态正确。
+                            val hidden = !(pendingHidden ?: displayedHidden)
+                            pendingHidden = hidden
+                            Toast.makeText(
+                                    context.applicationContext,
+                                    resources.getString(
+                                        if (hidden) R.string.hiden_dir else R.string.shown_dir,
+                                    ),
+                                    Toast.LENGTH_SHORT,
+                                )
+                                .show()
+                            eyeJob?.cancel()
+                            eyeJob =
                                 scope.launch {
                                     eyeTime.snapTo(0f)
                                     eyeTime.animateTo(300f, tween(300, easing = LinearEasing))
+                                    if (eyeTime.value >= 300f) onVisibilityChange(hidden)
                                 }
-                            }
                         },
                         modifier =
                             Modifier.graphicsLayer {

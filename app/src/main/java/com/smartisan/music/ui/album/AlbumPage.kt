@@ -155,27 +155,62 @@ private fun AlbumOverviewPage(
         remember(albums, hiddenAlbumIds, editMode) {
             if (editMode) albums else albums.filterNot { it.id in hiddenAlbumIds }
         }
-    // [1.4.33·隐藏场景推广] 每个可见专辑行下面紧邻了多少张被隐藏的专辑卡 N，
-    // 用于边界分界线叠层加粗（编辑态隐藏卡展开，恒为 0）。用完整 albums 按同样排序
-    // 展开成有序 id 序列后计算，保证与 SmartisanAlbumCollection 的字母分组顺序一致。
+    // [1.4.33·隐藏场景推广] 每个可见行下面紧邻了多少张被隐藏的专辑卡 N，
+    // 用于边界分界线叠层加粗（编辑态隐藏卡展开，恒为 0）。
+    // 【1.4.37·分组边界 run 归属错位修复】旧实现用 buildSectionLetterRows 展开后
+    // .mapNotNull 把字母栏 Header 剔除，得到跨分组连续的纯 id 序列。后果：某字母组的
+    // 第一张专辑被隐藏时，它在序列里与「上一组最后一张可见专辑」相邻，run 被算到上一组
+    // 末尾专辑头上 → 加粗线画在上一组末尾专辑行底（=下一字母栏 Header 的**上方**），
+    // 而不是被隐藏项实际收起处（字母栏**下方**）。用户反馈「分界线刚好在字母栏下方却不
+    // 加粗」正是这个错位。修法：保留 Header 的含序行序列，run 按字母分组**分段**计算，
+    // 遇 Header 断开不跨组累加；「分组开头连续隐藏」的 run 落到该组 Header 上。
+    val sectionRowsForRun =
+        remember(albums) { buildSectionLetterRows(albums) { it.title } }
+    // 可见专辑行下面紧邻的隐藏数（同一字母组内分段）
     val hiddenRunBelowById =
-        remember(albums, hiddenAlbumIds, editMode) {
+        remember(sectionRowsForRun, hiddenAlbumIds, editMode) {
             if (editMode || hiddenAlbumIds.isEmpty()) emptyMap()
             else {
-                val orderedIds =
-                    buildSectionLetterRows(albums) { it.title }
-                        .mapNotNull { (it as? SectionLetterRow.Item<AlbumSummary>)?.value?.id }
                 val result = mutableMapOf<String, Int>()
-                for (i in orderedIds.indices) {
-                    val id = orderedIds[i]
+                for (i in sectionRowsForRun.indices) {
+                    val row = sectionRowsForRun[i]
+                    // 只处理可见的专辑 Item；Header 由下面的 hiddenRunBelowByHeader 负责
+                    val id = (row as? SectionLetterRow.Item<AlbumSummary>)?.value?.id ?: continue
                     if (id in hiddenAlbumIds) continue
                     var run = 0
                     var j = i + 1
-                    while (j < orderedIds.size && orderedIds[j] in hiddenAlbumIds) {
+                    // 往下数紧邻的隐藏专辑；遇到 Header 立即停（不跨字母分组累加）
+                    while (j < sectionRowsForRun.size &&
+                        sectionRowsForRun[j] is SectionLetterRow.Item<AlbumSummary> &&
+                        (sectionRowsForRun[j] as SectionLetterRow.Item<AlbumSummary>).value.id in hiddenAlbumIds
+                    ) {
                         run++
                         j++
                     }
                     if (run > 0) result[id] = run
+                }
+                result
+            }
+        }
+    // 字母栏 Header 下面紧邻的隐藏数（分组开头连续隐藏）：加粗线画在 Header 底部，
+    // 即隐藏项实际收起处。key = 字母。
+    val hiddenRunBelowByHeader =
+        remember(sectionRowsForRun, hiddenAlbumIds, editMode) {
+            if (editMode || hiddenAlbumIds.isEmpty()) emptyMap()
+            else {
+                val result = mutableMapOf<String, Int>()
+                for (i in sectionRowsForRun.indices) {
+                    val header = sectionRowsForRun[i] as? SectionLetterRow.Header ?: continue
+                    var run = 0
+                    var j = i + 1
+                    while (j < sectionRowsForRun.size &&
+                        sectionRowsForRun[j] is SectionLetterRow.Item<AlbumSummary> &&
+                        (sectionRowsForRun[j] as SectionLetterRow.Item<AlbumSummary>).value.id in hiddenAlbumIds
+                    ) {
+                        run++
+                        j++
+                    }
+                    if (run > 0) result[header.letter] = run
                 }
                 result
             }
@@ -225,6 +260,7 @@ private fun AlbumOverviewPage(
                 onVisibilityChange = onAlbumVisibilityChange,
                 onDeleteAlbum = onRequestAlbumDelete,
                 hiddenRunBelowById = hiddenRunBelowById,
+                hiddenRunBelowByHeader = hiddenRunBelowByHeader,
             )
         }
         // [1.4.25·R47] 关掉专辑页播放栏后，顶栏下面原本靠 LibraryTopCard 提供的那道投影

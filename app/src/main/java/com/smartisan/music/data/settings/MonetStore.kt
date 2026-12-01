@@ -11,10 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
  *    底栏选中、顶栏方块、播放列表/随机播放按钮、搜索方块背景、列表按下高亮、
  *    大播放页背景晕染、顶栏/底栏表面色，以及 v16 新增的语义角色（分割线
  *    outlineVariant / 字母栏与副标题 onSurfaceVariant）。
- *  - [backgroundEnabled]：「背景莫奈化」子开关，只管白色内容背景铺莫奈渐变；
- *    **依赖 [enabled]**：只有「莫奈取色」开启后才能开启；「莫奈取色」关闭时自动关闭。
+ *  - [backgroundEnabled]：「背景莫奈化」开关，只管白色内容背景铺莫奈渐变；
+ *    **[v34] 完全独立**：不再依赖 [enabled]，「莫奈取色」开/关都不带动它，只由本开关决定，默认关。
  *  - [separatorEnabled]：「分隔栏莫奈化」子开关，只管首字母/分组灰栏是否铺莫奈
  *    surfaceContainer 色；**依赖 [enabled]**，默认关（保持官方灰，真机手动开对比）。
+ *  - [playbackButtonMonetEnabled]：[v34] 「播放栏按钮莫奈化」开关，只控制歌曲页/我喜欢的
+ *    歌曲页顶栏的「播放列表 / 随机播放」两个按钮是否染色。**完全独立**，默认关——
+ *    关时这两个按钮永远保持原 PNG 红底白字，「莫奈取色」「M3 固化」「逐元素取色」开着都不带动；开时才按当前调色板染色。
  *  - [playbackTransition]：「播放栏渐变过渡」开关，控制小播放栏与底栏衔接方案：
  *    开 = 方案 A（底部纵向渐变自然收口到底栏色）；关 = 方案 B（容器统一，与底栏同底色）。
  *    **不依赖主开关**，是纯排版/配色方案切换，默认开（方案 A）；v17 在 M3 模式下也保留可调。
@@ -43,8 +46,12 @@ object MonetStore {
     private const val KeySeparator = "monet_separator_enabled"
     private const val KeyPlaybackTransition = "monet_playback_transition"
     private const val KeyPerElement = "per_element_enabled"
+    /** [v34] 播放栏按钮莫奈化：只控制「播放列表/随机播放」两按钮染色，完全独立。 */
+    private const val KeyPlaybackButtonMonet = "monet_playback_button"
     /** [1.4.29·R125] 空白区统一加深：开启后全 App 所有页面的竖纹空白区都用暗档。 */
     private const val KeyDeepBackground = "monet_deep_background"
+    /** [1.4.40] 播放栏收口曲线样式，存 PlaybackSeamCurve.ordinal。 */
+    private const val KeyPlaybackSeamCurve = "playback_seam_curve"
 
     private val _enabled = MutableStateFlow(false)
     val enabled: StateFlow<Boolean> = _enabled
@@ -66,14 +73,22 @@ object MonetStore {
     private val _perElementEnabled = MutableStateFlow(false)
     val perElementEnabled: StateFlow<Boolean> = _perElementEnabled
 
+    /** [v34] 播放栏按钮莫奈化，默认关，完全独立（不受莫奈取色主开关影响）。 */
+    private val _playbackButtonMonetEnabled = MutableStateFlow(false)
+    val playbackButtonMonetEnabled: StateFlow<Boolean> = _playbackButtonMonetEnabled
+
     /**
      * [1.4.29·R125] 空白区统一加深，默认关。
      * 关闭：只有更多页与设置页的空白区用暗档，其余页面正常档。
      * 开启：全 App 所有页面的空白区统一用暗档。
-     * 依赖「莫奈取色 + 背景莫奈化」，二者未开时置灰。
+     * [v34] 改为只依赖「背景莫奈化」，背景未开时置灰（不再看莫奈取色主开关）。
      */
     private val _deepBackgroundEnabled = MutableStateFlow(false)
     val deepBackgroundEnabled: StateFlow<Boolean> = _deepBackgroundEnabled
+
+    /** [1.4.40] 播放栏收口曲线样式（0=经典弓形 1=余弦舒缓 2=悬链拱形 3=张力曲线），默认经典弓形。 */
+    private val _playbackSeamCurve = MutableStateFlow(0)
+    val playbackSeamCurve: StateFlow<Int> = _playbackSeamCurve
 
     /** Application.onCreate 里调一次，同步载入上次选择。 */
     fun initialize(context: Context) {
@@ -86,7 +101,9 @@ object MonetStore {
         // [v18] 搜索灰收敛：无论旧 SP 存的什么，一律固定明亮统一灰(0)。
         _searchGrayMode.value = 0
         _perElementEnabled.value = prefs.getBoolean(KeyPerElement, false)
+        _playbackButtonMonetEnabled.value = prefs.getBoolean(KeyPlaybackButtonMonet, false)
         _deepBackgroundEnabled.value = prefs.getBoolean(KeyDeepBackground, false)
+        _playbackSeamCurve.value = prefs.getInt(KeyPlaybackSeamCurve, 0)
     }
 
     fun current(): Boolean = _enabled.value
@@ -94,12 +111,8 @@ object MonetStore {
     fun setEnabled(context: Context, enabled: Boolean) {
         persist(context, KeyEnabled, enabled)
         _enabled.value = enabled
-        // 「莫奈取色」关闭 → 「背景莫奈化」自动关闭。
-        // 分隔栏莫奈化是独立开关，不受主开关影响。
-        if (!enabled) {
-            persist(context, KeyBackground, false)
-            _backgroundEnabled.value = false
-        }
+        // [v34] 背景莫奈化完全独立：删掉「主关自动关背景」的联动。
+        // 「背景莫奈化」「分隔栏莫奈化」「播放栏按钮莫奈化」都不受主开关影响。
         logState("monet=$enabled")
     }
 
@@ -128,11 +141,25 @@ object MonetStore {
         logState("perElement=$enabled")
     }
 
+    /** [v34] 播放栏按钮莫奈化开关（完全独立）。 */
+    fun setPlaybackButtonMonet(context: Context, enabled: Boolean) {
+        persist(context, KeyPlaybackButtonMonet, enabled)
+        _playbackButtonMonetEnabled.value = enabled
+        logState("playbackButtonMonet=$enabled")
+    }
+
     /** [1.4.29·R125] 空白区统一加深开关。 */
     fun setDeepBackground(context: Context, enabled: Boolean) {
         persist(context, KeyDeepBackground, enabled)
         _deepBackgroundEnabled.value = enabled
         logState("deepBackground=$enabled")
+    }
+
+    /** [1.4.40] 播放栏收口曲线样式。 */
+    fun setPlaybackSeamCurve(context: Context, ordinal: Int) {
+        persist(context, KeyPlaybackSeamCurve, ordinal)
+        _playbackSeamCurve.value = ordinal
+        logState("playbackSeamCurve=$ordinal")
     }
 
     /** #95：莫奈/M3/主题状态变更日志打点，纳入 I/State 便于真机验证。 */

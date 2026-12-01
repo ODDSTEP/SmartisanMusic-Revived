@@ -29,8 +29,16 @@ android {
         // [1.4.33] 1.4.32 真机验收第1部分失败项整改：USB卡死/零损失闸门/通知栏切歌/
         // 进度条重播/智能过渡重复开头/隐藏场景置灰+收起+分界线/专辑右滑/莫奈分界线/苏芳底栏。
         // 1.4.32 已出包（96），本轮递增到 97。
-        versionCode = 97
-        versionName = "1.4.33"
+        // [1.4.36] 真机反馈二次整改：空白区弹窗死代码/通知焦点token判据/渐变收口同源/
+        // 彩色列表全局放行/专辑字母栏补位/进度条落点/自动切歌无声envelope链/DAC验证三连。
+        // 1.4.35 已出包（99），本轮递增到 100。
+        // [1.4.38] 播放栏渐变整体回归最初始版本（v16 引入时实现，1.4.25~1.4.35 一致）。
+        // [1.4.39] USB 四连修复（④验证态切歌不清/②验证音并发/③暂停恢复空转/①DSD日志补点）
+        //   + 通知两修（⑤喜欢/循环图标自带色切换/⑥关大按钮点通知文字回原页）
+        //   + ⑦播放栏渐变方案B（1.4.24 视觉机制 + forceTransition 四开关任一放行）。
+        // 1.4.38 已出包（102），本轮递增到 103。
+        versionCode = 108
+        versionName = "1.4.44"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
@@ -311,7 +319,7 @@ val bassIsolationCheck =
                     "R76 硬规则被破坏：BASS native 调用只允许出现在 BassEngine.kt。\n" +
                         violations.joinToString("\n") +
                         "\n改法：在 BassEngine 内新增 withLock + closed 短路的封装方法，外部只调封装。" +
-                        "\n依据：docs/锤子音乐-技术文档总集.md · R76。",
+                        "\n依据：docs/下版本提醒事项.md · R76；技术文档总集 §9.9",
                 )
             }
         }

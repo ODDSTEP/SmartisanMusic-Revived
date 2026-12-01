@@ -34,6 +34,18 @@ internal object BassCrossfadeQueue {
 
     private val lock = Any()
 
+    /**
+     * [1.4.42·方向B] 当前是否随机播放。由 [PlaybackService] 在 shuffle 模式变化时同步。
+     * 真混音（字节流叠加两首歌）只在随机播放时进行——顺序播放/专辑/Live 走 gapless，
+     * 尊重歌曲自带的淡入淡出与尾部静音，不叠加不淡化（行业正解）。
+     */
+    @Volatile
+    var shuffleEnabled: Boolean = false
+
+    /** 是否允许真混音：开关开 && 随机播放。DataSource 用它决定是否进入尾部叠加窗口。 */
+    fun crossfadeAllowed(): Boolean =
+        com.smartisan.music.data.settings.SmartCrossfadeStore.currentEnabled() && shuffleEnabled
+
     /** 已被交叉淡化淡入的曲子 → 打开时应跳过的字节数（避免 intro 被播两次）。 */
     @Volatile
     private var skippedInUri: String? = null

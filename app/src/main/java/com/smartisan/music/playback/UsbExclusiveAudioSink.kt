@@ -132,6 +132,13 @@ internal class UsbExclusiveAudioSink(
      * 因此既能挡住真暂停误拉起，又不影响重建假暂停的 12 帧自愈。
      */
     @Volatile private var userExplicitlyPaused: Boolean = false
+
+    /**
+     * [1.4.39·②] 供硬件音量验证探针判断当前是否在播放：true=用户想播（可能与测试音并发）。
+     * 测试音只允许在暂停态注入，避免两路 PCM 同时写 ring 出噪音。
+     */
+    val wantsPlayback: Boolean get() = !userExplicitlyPaused
+
     /** [护栏 G-25·1.4.6 落地] 连续真实 PCM 帧流入达到此数即判定真值被污染并自愈（约 0.3 秒，无感）。
      *  不变式：门槛绝不无限丢帧；真暂停由 userExplicitlyPaused 守住，绝不因数据流误拉起（防幽灵播放）。
      *  严禁再退回 1.4.5「appWantsPlayback=false 一律丢帧且死等翻转事件」的死锁写法。 */
@@ -385,9 +392,21 @@ internal class UsbExclusiveAudioSink(
         if (wantSound) {
             // 从暂停恢复：重建进度锚点，避免恢复时「倒带」（原 play() 的语义搬到这里）。
             if (paused) {
+                // [1.4.39·③] 暂停期间若做过硬件音量验证，测试音 PCM 会堆在 ring 里
+                // （旧实现 native paused=1 不消费、ring 灌满 used≈cap）。点播放后这批旧数据
+                // 堵在队头、frames=0、10s 无进度 → ExoPlayer 1003 超时 → rebuild → 用户看到
+                // 「重新加载/重新缓冲约 50 秒」。恢复前先 flush 清掉暂停期残留（幂等：pause()
+                // 时已 flush 过，这里再清一次只针对暂停后新写入的测试音/预读）。
+                // nativeFlush 不清零 framesPlayed，锚点仍用Flush后的 framesPlayed 重建。
+                runCatching { sink.flush() }
+                AppLog.i("Usb", "1.4.39(G-03) 暂停恢复前 flush 清 ring 残留，防 1003 空转 " + sink.stats)
                 anchorFrames = sink.framesPlayed
                 paused = false
                 awaitAnchor = true
+                // [1.4.40·卡死日志缺口] 恢复瞬间记录锚点/采样率/ring 状态，
+                // 供真机核对「恢复后是否重新建立锚点、ring 是否被 flush 清空」。
+                AppLog.i("Usb", "RESUME reconcile anchorFr=$anchorFrames rate=$usbSampleRate" +
+                    " pausedPosUs=$pausedPosUs ${sink.stats}")
             }
             // 会话建立后 worker 确定性启动并 resume：只在 appWantsPlayback=true 时，
             // 是修 1.4.2「C 独占缓冲极久」的正解，也是防 1.4.3 幽灵播放的收紧。
@@ -1130,9 +1149,23 @@ internal class UsbExclusiveAudioSink(
         lastStatsLogAt = now
         statsLogCount++
         val playedNow = sink.framesPlayed - framesBase
+        // [1.4.39·①日志补全] 把源采样率/输出率/是否重采样并入统计帧：
+        // Tears+DSD 噪音长期没有直接证据（日志只有 under 数，看不出是哪类曲目在欠载）。
+        // DSD/高码率走 TRANSCODE_FLAC + 重采样（如 352800→88200），是最容易 underrun 的一类。
+        // 加 srcRate/rateOk 后，下次复现能直接把"高码率重采样"和"underrun 增长"对上，做决策。
+        val srcRateForLog = usbFormat?.sampleRate ?: 0
+        val rateOkForLog = srcRateForLog > 0 && sink.sampleRate == srcRateForLog
+        // [1.4.41·DSD噪音精确日志] 补当前音频格式身份（采样率/声道/mime）：
+        // 用户反馈"只 official 有 DSD 噪音"，但旧 stats 帧看不出欠载发生在哪类曲目。
+        // 加 fmt 后可直接把 underrun 增长对到 DSD 转码(352800→88200)还是普通 44100 曲，
+        // 只补日志、不改写音频行为（深水区，用户拍板不冒险改代码）。
+        val fmtForLog = usbFormat?.let { f ->
+            "${f.sampleRate}/${f.channelCount}/${f.sampleMimeType?.removePrefix("audio/") ?: "?"}"
+        } ?: "none"
         AppLog.i(
             "Usb",
             "uac stats #$statsLogCount framesW=$framesWritten played=$playedNow " +
+                "srcRate=$srcRateForLog rateOk=${if (rateOkForLog) 1 else 0} fmt=$fmtForLog " +
                 "stats=${sink.stats}",
         )
         // [1.4.9·G-42] sink 实际出声态并入真值：appWantsPlayback=true 却连续 3 个统计周期
@@ -1347,7 +1380,14 @@ internal class UsbExclusiveAudioSink(
         // [护栏 G-03·台账登记] 进度查询只在播放态触发 worker 自愈；暂停冻结在 pausedPosUs。
         // 防「暂停态进度查询把 worker 拉起 / 用旧 anchor 算虚增进度 → 进度条自己走又跳回」。
         val sink = usbSink ?: return delegate.getCurrentPositionUs(sourceEnded)
-        if (usbSampleRate <= 0) return AudioSink.CURRENT_POSITION_NOT_SET
+        if (usbSampleRate <= 0) {
+            // [1.4.40·卡死日志缺口] 暂停恢复后若 usbSampleRate 尚未就绪会返回哨兵，
+            // ExoPlayer 据此判「无进度」→ 10s 后 1003 timeout。这里打一帧诊断，
+            // 让下次真机日志能区分「采样率未就绪」与「ring 供给停滞」两种卡死。
+            AppLog.w("Usb", "POS_SENTINEL usbSampleRate<=0 sourceEnded=$sourceEnded" +
+                " paused=$paused await=$awaitAnchor excl=$exclusiveStarted ${sink.stats}")
+            return AudioSink.CURRENT_POSITION_NOT_SET
+        }
         // 自愈兜底只在播放态执行：暂停时 UI 仍会周期性查询进度，不能借此启动 UAC worker
         //（1.3.2 修复「暂停态开独占自动放歌 / 抽搐播放 / 静音包空转拖死会话」）。
         if (!paused) ensureExclusiveRunning(sink)
@@ -1472,6 +1512,15 @@ internal class UsbExclusiveAudioSink(
         endOfStream = false
         // 进度锚点交给下一帧重建（presentationTimeUs 已是 seek 后的正确媒体时间）
         awaitAnchor = true
+        // [1.4.37·切歌沿用上次进度根治] flush() 由 seek / 换曲 / 重建输出触发，旧的
+        // pausedPosUs 是「上一首冻结的进度」。锚点重建前 getCurrentPositionUs() 在
+        // paused||awaitAnchor 时 return pausedPosUs（:1356），若不在这里清零，切歌后
+        // 第一帧的进度查询会把上一首的进度泄漏出来 → PositionGate 单调门把这个旧值
+        // 当成新歌起点顶住 → 用户看到「同一首歌下次播还是从上次进度开始」。seek 后
+        // 正确落点由下一帧 presentationTimeUs 重建 anchorMediaUs（:1014-1027），清零
+        // 只消除锚点重建前的旧值残留，不影响 seek 目标。真凭：台账 527 行切歌后
+        // pos=96112 卡住但 played 已从头涨（音频实际从头在播）。
+        pausedPosUs = 0L
         // 1.3.2：flush 常被 seek / 换曲 / 重建输出触发，此时若播放器处于暂停态，
         // 不能把 paused 清成 false，否则进度查询会把 UAC worker 重新拉起。
         // wasPlaying 已按 flush 前的 paused 计算，恢复播放交给后续 play()。

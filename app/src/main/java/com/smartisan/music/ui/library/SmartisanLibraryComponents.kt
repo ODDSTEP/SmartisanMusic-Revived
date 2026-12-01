@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import com.smartisan.music.R
+import com.smartisan.music.data.settings.MonetStore
 import com.smartisan.music.ui.components.smartisanPressedTextColor
 import com.smartisan.music.ui.components.collectSmartisanPressedAsState
 import com.smartisan.music.ui.album.AlbumSummary
@@ -44,6 +45,7 @@ import com.smartisan.music.ui.artwork.AlbumArtworkLoader
 import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
 import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.components.smartisanPainterBackground
+import com.smartisan.music.ui.theme.activePalette
 import com.smartisan.music.ui.theme.currentThemePalette
 import com.smartisan.music.ui.theme.monetSurface
 import com.smartisan.music.ui.theme.monetContentBackground
@@ -348,17 +350,24 @@ internal fun LibrarySummaryRow(
             )
             // 副标题灰色小字：[v16·谷歌 M3] 莫奈取色开启时用 onSurfaceVariant（次级文字
             // 标准色，带轻微主题色相），关闭回退官方 list_text_color_small（回退 v13 文字莫奈化）。
+            // [v34-E] 编辑态被选中行：副标题在主题选中底(primaryContainerSoft)上太灰看不清，
+            // 只在这一行把副标题换成 onPrimaryContainer（选中底的标准前景色，对比度达标）；
+            // 其它行、其它状态一律不动（用户拍板"只处理被选中行"）。
+            val subtitleBase =
+                if (selected) {
+                    // [1.4.35·编辑态选中行灰字解耦] 原用 currentThemePalette()?.onPrimaryContainer：
+                    // 彩色主题+不开莫奈取色时返回 null → 回退官方灰字，选中底上仍看不清。
+                    // 改用 activePalette()（不吃主开关），任何主题下选中行都用主题前景色。
+                    activePalette().onPrimaryContainer
+                } else {
+                    monetOnSurfaceVariant() ?: colorResource(R.color.list_text_color_small)
+                }
             BasicText(
                 subtitle,
                 Modifier.padding(top = lineSpacing),
                 style =
                     TextStyle(
-                        color =
-                            smartisanPressedTextColor(
-                                monetOnSurfaceVariant()
-                                    ?: colorResource(R.color.list_text_color_small),
-                                pressed,
-                            ),
+                        color = smartisanPressedTextColor(subtitleBase, pressed),
                         fontSize = smartisanTextSize(secondarySizeRes),
                         platformStyle = PlatformTextStyle(includeFontPadding = true),
                     ),
@@ -471,12 +480,16 @@ private fun LibraryRedAction(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectSmartisanPressedAsState()
-    // [1.4.23·莫奈取色] 这两个「播放列表 / 随机播放」粉色按钮也参与主题/莫奈染色：
-    // 背景换 palette.surface（按下 surfaceSoft），文字换 palette.ink（按下 onSurfaceTint）。
-    // [1.4.25·R51] 口径收紧：strictAccent=true —— 只有「开莫奈 / M3 固化 / 逐元素取色」
-    // 才染色；默认彩色与传统 8 色主题（哪怕没开莫奈）一律保持原 PNG 红底白字。
-    // 之前传统主题会拿到 currentBasePalette() 被染成主题灰粉底淡字，用户判定为不该变。
-    val palette = currentThemePalette(strictAccent = true)
+    // [v34·播放栏按钮莫奈化] 这两个「播放列表 / 随机播放」按钮的染色只由独立开关决定：
+    // 默认关 → 永远保持原 PNG 红底白字，「莫奈取色 / M3 固化 / 逐元素取色」开着都不带动；
+    // 只有用户显式打开「播放栏按钮莫奈化」才按当前调色板染色。默认彩色主题零变化。
+    val playbackButtonMonet by MonetStore.playbackButtonMonetEnabled.collectAsState()
+    // [1.4.35·播放栏按钮莫奈化真正独立] 原实现走 currentThemePalette(strictAccent=true)：
+    // 该函数受「莫奈取色」总开关闸门控制，彩色主题+不开莫奈取色时返回 null →
+    // 只开本开关、不开莫奈取色时按钮根本不染色，开关成了摆设。
+    // 改用 activePalette()（不吃主开关的纯取色源），只开本开关即可染色；
+    // 开关关闭时 palette 仍为 null，保持原 PNG 红底白字，完全独立。
+    val palette = if (playbackButtonMonet) activePalette() else null
     val themedBg =
         if (palette != null) {
             Modifier.drawBehind {

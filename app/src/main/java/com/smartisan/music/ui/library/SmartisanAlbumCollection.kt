@@ -107,6 +107,8 @@ internal fun SmartisanAlbumCollection(
     onDeleteAlbum: (String) -> Unit = {},
     /** [1.4.33·隐藏场景推广] albumId -> 其后紧邻的连续隐藏专辑数 N，用于边界分界线叠层加粗。 */
     hiddenRunBelowById: Map<String, Int> = emptyMap(),
+    /** [1.4.37·分组边界 run 归属] 字母 -> 该字母栏 Header 下方紧邻的连续隐藏专辑数，画在 Header 底部。 */
+    hiddenRunBelowByHeader: Map<String, Int> = emptyMap(),
 ) {
     val loader = rememberAlbumArtworkLoader()
     val list = rememberLazyListState()
@@ -118,8 +120,9 @@ internal fun SmartisanAlbumCollection(
         remember(animateInitialAppearance) { AlbumCollectionEntrance(animateInitialAppearance) }
     val entryIds = remember(entries) { entries.map { it.id } }
     // 列表视图按首字母分组（拼音、'#' 置尾）；网格视图仍直接使用 entries。
+    // [1.4.36] sectionRows 是分组唯一数据源，字母栏点击实时从它算 index（见文件末尾），
+    // 不再另存 sectionIndices map，消除两份数据结构不同步的隐患。
     val sectionRows = remember(entries) { buildSectionLetterRows(entries) { it.title } }
-    val sectionIndices = remember(sectionRows) { sectionRows.headerIndices() }
     LaunchedEffect(active, viewMode, entryIds, entrance) {
         if (entrance.phase == AlbumEntrancePhase.Complete || !active || entryIds.isEmpty())
             return@LaunchedEffect
@@ -237,8 +240,15 @@ internal fun SmartisanAlbumCollection(
                     }
                 }
             @Composable
-            fun coverMotion(id: String, index: Int): Modifier =
-                with(sharedScope) {
+            fun coverMotion(id: String, index: Int): Modifier {
+                // [1.4.35·专辑隐藏补位残影修复] sharedBounds+fadeIn/fadeOut 本是「列表↔网格
+                // 切换」的共享元素转场专用。隐藏专辑从列表移除时，外层 animateItem 让下方行
+                // 上移补位，而这里 sharedBounds 的 fadeOut 又让被移除封面在原位淡出——两种
+                // 动画叠加 = 用户录屏里的半透明残影。歌曲页封面根本不挂 sharedBounds。
+                // 修法：只在布局切换进行中（isRunning）才挂 sharedBounds 保留转场；
+                // 隐藏/收起等普通增删场景返回空 Modifier，与歌曲页同构，杜绝残影。
+                if (!modeTransition.isRunning) return Modifier
+                return with(sharedScope) {
                     Modifier.sharedBounds(
                         rememberSharedContentState(id, sharedConfig),
                         animatedVisibilityScope = visibilityScope,
@@ -251,6 +261,7 @@ internal fun SmartisanAlbumCollection(
                         exit = fadeOut(tween(150)),
                     )
                 }
+            }
             if (layoutMode == AlbumViewMode.List) {
                 LazyColumn(
                     state = list,
@@ -314,53 +325,83 @@ internal fun SmartisanAlbumCollection(
                         },
                     ) { index, row ->
                         when (row) {
-                            is SectionLetterRow.Header -> SectionLetterHeader(row.letter)
+                            is SectionLetterRow.Header ->
+                                // [1.4.36·专辑字母栏补位错位修复] 1.4.35 这里 Header 行没挂
+                                // animateItem，而下面 Item 行挂了。隐藏专辑时 Item 平滑上移补位、
+                                // Header 却瞬间跳位 → 动画期间「B 标题下压着本该属 C 组的 Cello」
+                                // 的错位残影（用户截图铁证）。歌曲页正确样板（SongsPage.kt:340）
+                                // 是 Header 和 Item 统一挂 animateItem、一起平滑移动。这里对齐：
+                                Box(Modifier.fillMaxWidth().animateItem()) {
+                                    SectionLetterHeader(row.letter)
+                                    // [1.4.37·分组边界 run 归属修复] 某字母组开头连续隐藏专辑时，
+                                    // 隐藏项实际收起在「字母栏 Header 的下方」。旧实现 run 被错算到
+                                    // 上一组末尾专辑行底（Header 上方），Header 下方这条线拿不到 N，
+                                    // 用户看到「分界线刚好在字母栏下方却不加粗」。这里给 Header 行也
+                                    // 挂一条加粗线（N=分组开头连续隐藏数），画在 Header 底部边界。
+                                    val headerRun = hiddenRunBelowByHeader[row.letter] ?: 0
+                                    if (headerRun > 0) {
+                                        HiddenRunDivider(
+                                            hiddenRunBelow = headerRun,
+                                            modifier = Modifier.align(Alignment.BottomCenter),
+                                        )
+                                    }
+                                }
                             is SectionLetterRow.Item -> {
                                 val item = row.value
                                 // [1.4.33·验收第9点] 专辑列表视图支持右滑露出删除/隐藏图标，
                                 // 与歌曲页 SmartisanSwipeDeleteRow 完全同款：enabled 仅非编辑态，
                                 // 编辑态仍走原有的行尾眼睛（LibraryAlbumListRow 内部）。
-                                SmartisanSwipeDeleteRow(
-                                    key = item.id,
-                                    enabled = !editMode && interactive,
-                                    openKey = albumOpenKey,
-                                    onOpenChange = { albumOpenKey = it },
-                                    onDelete = { close ->
-                                        onDeleteAlbum(item.id)
-                                        close()
-                                    },
-                                    hidden = item.id in hiddenIds,
-                                    onHide = { close ->
-                                        onVisibilityChange(item.id, true)
-                                        close()
-                                    },
-                                    onSwipeActivity = { albumSwipeActive = it },
-                                ) {
-                                    LibraryAlbumListRow(
-                                        item,
-                                        loader,
-                                        editMode,
-                                        item.id in selectedIds,
-                                        item.songs.any { it.mediaId == currentMediaId },
-                                        artistAlbums,
+                                // [v34·隐藏分界线变粗修复] 之前 HiddenRunDivider 被塞在
+                                // SmartisanSwipeDeleteRow 的 content 里、与行同处一个无 align 的 Box，
+                                // 画在行顶部被不透明背景盖住 → 加粗线不在收起边界、用户看不到。
+                                // 改成与歌曲页/文件夹页同构：外层 Box 包住整行，divider align(BottomCenter)
+                                // 画在行底部边界，按紧邻隐藏数 N 显式加粗（不封顶）；不随右滑位移。
+                                // [v34-C/D·补位收拢动画] 隐藏项从列表移除时，下方行平滑上移补位，
+                                // 与歌曲页/文件夹页同款（它们都在 item 上挂 animateItem）。
+                                Box(Modifier.fillMaxWidth().animateItem()) {
+                                    SmartisanSwipeDeleteRow(
+                                        key = item.id,
+                                        enabled = !editMode && interactive,
+                                        openKey = albumOpenKey,
+                                        onOpenChange = { albumOpenKey = it },
+                                        onDelete = { close ->
+                                            onDeleteAlbum(item.id)
+                                            close()
+                                        },
                                         hidden = item.id in hiddenIds,
-                                        onVisibilityChange = { onVisibilityChange(item.id, it) },
-                                        contentEndInset = albumQuickBarEndInset,
-                                        coverModifier = coverMotion(item.id, index),
-                                        modifier = Modifier.albumCollectionEntrance(entrance, item.id),
-                                        onCheckboxBounds = { bounds ->
-                                            if (bounds == null) checkboxBounds.remove(item.id)
-                                            else checkboxBounds[item.id] = bounds
+                                        onHide = { close ->
+                                            onVisibilityChange(item.id, true)
+                                            close()
                                         },
-                                        onClick = {
-                                            if (!interactive) return@LibraryAlbumListRow
-                                            if (editMode)
-                                                onSelectionChange(item.id, item.id !in selectedIds)
-                                            else onClick(item)
-                                        },
-                                    )
+                                        onSwipeActivity = { albumSwipeActive = it },
+                                    ) {
+                                        LibraryAlbumListRow(
+                                            item,
+                                            loader,
+                                            editMode,
+                                            item.id in selectedIds,
+                                            item.songs.any { it.mediaId == currentMediaId },
+                                            artistAlbums,
+                                            hidden = item.id in hiddenIds,
+                                            onVisibilityChange = { onVisibilityChange(item.id, it) },
+                                            contentEndInset = albumQuickBarEndInset,
+                                            coverModifier = coverMotion(item.id, index),
+                                            modifier = Modifier.albumCollectionEntrance(entrance, item.id),
+                                            onCheckboxBounds = { bounds ->
+                                                if (bounds == null) checkboxBounds.remove(item.id)
+                                                else checkboxBounds[item.id] = bounds
+                                            },
+                                            onClick = {
+                                                if (!interactive) return@LibraryAlbumListRow
+                                                if (editMode)
+                                                    onSelectionChange(item.id, item.id !in selectedIds)
+                                                else onClick(item)
+                                            },
+                                        )
+                                    }
                                     HiddenRunDivider(
                                         hiddenRunBelow = hiddenRunBelowById[item.id] ?: 0,
+                                        modifier = Modifier.align(Alignment.BottomCenter),
                                     )
                                 }
                             }
@@ -437,7 +478,9 @@ internal fun SmartisanAlbumCollection(
                             hidden = item.id in hiddenIds,
                             onVisibilityChange = { onVisibilityChange(item.id, it) },
                             coverModifier = coverMotion(item.id, index),
-                            modifier = Modifier.albumCollectionEntrance(entrance, item.id),
+                            // [v34-C/D·补位收拢动画] 退出编辑后隐藏卡从网格移除，后项平滑前移补位，
+                            // 与歌曲页/文件夹页同款；animateItem 让删除有过渡，不再突兀。
+                            modifier = Modifier.animateItem().albumCollectionEntrance(entrance, item.id),
                             onClick = {
                                 if (!interactive) return@LibraryAlbumTile
                                 if (editMode) onSelectionChange(item.id, item.id !in selectedIds)
@@ -450,10 +493,17 @@ internal fun SmartisanAlbumCollection(
         }
     
         // 1.3.4：专辑页复用歌曲页右侧字母栏，定位到首字母 Header 行
+        // [1.4.36·专辑字母栏补位错位修复] 改用实时回调重载：点击字母时从当前 sectionRows
+        // 实时算 Header index，不持有预计算 sectionIndices map。隐藏/恢复专辑后分组一变，
+        // 点击落点永远基于最新分组，与歌曲页同源（SongsPage.kt:419-421 的 indexOfFirst）。
         if (displayedMode == AlbumViewMode.List && entries.size > 30) {
             AlphabetQuickBar(
                 labelCount = entries.size,
-                headerIndices = sectionIndices,
+                onLetterIndex = { letter ->
+                    sectionRows.indexOfFirst {
+                        it is SectionLetterRow.Header && it.letter == letter
+                    }.takeIf { it >= 0 }
+                },
                 listState = list,
                 scope = androidx.compose.runtime.rememberCoroutineScope(),
             )
@@ -585,6 +635,8 @@ private fun AlbumVisibilityEye(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // [1.4.35·眼睛连点写库终态] 每次点击先 cancel 旧动画协程，只有最后一次落库。
+    var eyeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val frame =
         if (pendingHidden != null && eyeTime.value < 160f) {
             val index = (eyeTime.value / 10).toInt().coerceIn(0, 15)
@@ -595,25 +647,27 @@ private fun AlbumVisibilityEye(
         frame,
         stringResource(R.string.show_hide_albums),
         onClick = {
-            if (pendingHidden == null) {
-                val target = !displayedHidden
-                // [1.4.33] pendingHidden 提升到父级：点击瞬间封面+文字开始渐变，与眨眼同步。
-                onPendingChange(target)
-                android.widget.Toast.makeText(
-                        context.applicationContext,
-                        context.getString(
-                            if (target) R.string.hiden_dir else R.string.shown_dir,
-                        ),
-                        android.widget.Toast.LENGTH_SHORT,
-                    )
-                    .show()
-                // 写库等 16 帧眨眼播完，pendingHidden 优先直到 hidden 追上，渐变不被掐断。
+            // [v34-B·连点不吞] 去掉 pendingHidden==null 门槛：眨眼期间连点每次都响应、取反切换。
+            // snapTo 打断旧动画 → 旧协程的 animateTo 抛取消，只有最后一次点击落库。
+            val target = !(pendingHidden ?: displayedHidden)
+            // pendingHidden 提升到父级：点击瞬间封面+文字开始渐变，与眨眼同步。
+            onPendingChange(target)
+            android.widget.Toast.makeText(
+                    context.applicationContext,
+                    context.getString(
+                        if (target) R.string.hiden_dir else R.string.shown_dir,
+                    ),
+                    android.widget.Toast.LENGTH_SHORT,
+                )
+                .show()
+            // 写库等 16 帧眨眼播完，pendingHidden 优先直到 hidden 追上，渐变不被掐断。
+            eyeJob?.cancel()
+            eyeJob =
                 scope.launch {
                     eyeTime.snapTo(0f)
                     eyeTime.animateTo(300f, tween(300, easing = LinearEasing))
-                    onVisibilityChange(target)
+                    if (eyeTime.value >= 300f) onVisibilityChange(target)
                 }
-            }
         },
         modifier = modifier,
     )
@@ -682,6 +736,21 @@ private fun LibraryAlbumTile(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(coverModifier.size(tileSize)) {
+            // [v34·网格隐藏露条纹修复] 用户拍板「封面变灰但不透明」：
+            // 之前封面直接 alpha=0.3 叠在页面 libraryTexture 上，透出底层竖条纹。
+            // 垫一层与列表行同款的不透明 surface_card 底（列表行靠它兜底从不露条纹），
+            // 封面再在其上渐变置灰；底层永远有不透明色挡着 → 绝不露出竖条纹。
+            // [1.4.35·白框修复] 上一版垫底用 matchParentSize() 铺满整个格子（含封面自带的
+            // gridview_padding 3dp 边距），白底从这圈边距露出 → 每张专辑外一圈白框。
+            // 修法：垫底扣掉同样的 padding，只垫「封面图片区」。封面图片本身也是
+            // fillMaxSize().padding(gridview_padding)，与垫底严丝合缝完全盖住：
+            //  - 正常态 alpha=1：垫底被封面完全盖住、边距照常露页面纹理，与 1.4.33 零差异无白框；
+            //  - 隐藏态 alpha=0.3：封面叠在不透明垫底上变灰、不露条纹，边距仍露纹理（无白框）。
+            Box(
+                Modifier.matchParentSize()
+                    .padding(dimensionResource(R.dimen.gridview_padding))
+                    .background(colorResource(R.color.surface_card))
+            )
             LibraryAlbumCover(
                 item,
                 loader,

@@ -93,6 +93,8 @@ internal fun PlaybackPage(
             .sortedByDescending { it.lastPlayedAt }
             .map { it.mediaId }
     var pendingRatingRequests by remember { mutableStateOf(emptyMap<String, Int>()) }
+    // [v34] 清空待播防抖：批量删除进行中禁用重复触发，避免连点重复删队列。
+    var clearingUpcoming by remember { mutableStateOf(false) }
     var queueSnapshot by
         remember(controller, context, favoriteIds, ratingOverrides, recentPlayedIds) {
             mutableStateOf(
@@ -215,25 +217,28 @@ internal fun PlaybackPage(
             },
             onClearUpcomingClick = {
                 val playbackController = controller
-                if (playbackController != null) {
+                // [v34·队列清空 ANR 根治] 旧实现把待播 ~600 首逐首 removeMediaItem()，
+                // 每删一首 ExoPlayer 触发一次 onTimelineChanged → MediaSession.setQueue 把整个
+                // 剩余队列重新 Parcel 序列化推给所有控制器，每项 extras 塞了 ~16 个字段 →
+                // O(N²) 主线程阻塞 → ANR(6) 闪退（两次复现，日志 trace 卡在 writeToParcel）。
+                // 改成一次 removeMediaItems(from,to)：待播是连续区间 currentIndex+1..末尾，
+                // 只触发 1 次 timeline 变化/序列化。连点防抖见 clearingUpcoming。
+                if (playbackController != null && !clearingUpcoming) {
                     val currentIndex = playbackController.currentMediaItemIndex
-                    val upcomingIndexes =
-                        playbackController
-                            .toPlaybackQueueSnapshot(
-                                context = context,
-                                favoriteIds = favoriteIds,
-                                ratingOverrides = ratingOverrides,
-                                recentPlayedIds = recentPlayedIds,
-                            )
-                            .upcoming
-                            .map { track -> track.queueIndex }
-                            .filter { index -> index >= 0 && index != currentIndex }
-                            .distinct()
-                            .sortedDescending()
-                    upcomingIndexes.forEach { index ->
-                        if (index in 0 until playbackController.mediaItemCount) {
-                            playbackController.removeMediaItem(index)
+                    val itemCount = playbackController.mediaItemCount
+                    val fromIndex = currentIndex + 1
+                    if (fromIndex in 0..itemCount && fromIndex < itemCount) {
+                        clearingUpcoming = true
+                        playbackController.removeMediaItems(fromIndex, itemCount)
+                        scope.launch {
+                            kotlinx.coroutines.delay(300L)
+                            clearingUpcoming = false
                         }
+                        com.smartisan.music.diagnostics.AppLog.i(
+                            "Queue",
+                            "清空待播：一次批量 removeMediaItems($fromIndex, $itemCount)，" +
+                                "删除 ${itemCount - fromIndex} 首（旧版会逐首删触发 O(N²) ANR）",
+                        )
                     }
                 }
             },

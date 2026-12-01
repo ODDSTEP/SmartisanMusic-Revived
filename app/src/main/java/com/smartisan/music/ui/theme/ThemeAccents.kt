@@ -417,8 +417,21 @@ fun Modifier.themedListRowBackground(
     activated: Boolean = false,
     focused: Boolean = false,
     drawDivider: Boolean = false,
+    // [1.4.36·彩色列表行全局放行] 该参数已废弃保留兼容（调用点无需改）。1.4.35 曾靠它
+    // 只给更多页两处传 true 放行，其余 10+ 列表页在"彩色+只开背景莫奈化"下仍回退 PNG 死白。
+    // 现在放行逻辑内化到函数里全局生效，与是否传参无关。
+    @Suppress("UNUSED_PARAMETER") respectBackgroundMonet: Boolean = false,
 ): Modifier {
-    val palette = currentThemePalette()
+    // [1.4.36·彩色主题列表行全局放行] 根因：currentThemePalette() 在"不开莫奈取色"时，
+    // 唯独「彩色」主题直接 return null（其它 8 个传统主题/M3/逐元素都返回非 null），
+    // 于是彩色+只开「背景莫奈化」时 palette=null→回退 PNG 死白=开关体验不到（用户铁证）。
+    // 正解：只要「背景莫奈化」开，palette 就走不吃主开关的 activePalette()，全局所有列表页
+    // 一律生效，不再依赖每个调用点传 respectBackgroundMonet。monetTint(下方)本就吃背景莫奈化，
+    // 放行后常态铺 surface_card + 渐变正是"背景莫奈化"本意。关闭背景莫奈化且彩色未开莫奈取色
+    // 时仍 palette=null→回退 PNG，与旧版外观一致（护栏①：只开本开关、关主开关效果仍在）。
+    val palette =
+        currentThemePalette()
+            ?: if (monetBackgroundEnabled()) activePalette() else null
     // [v11] 莫奈开启时列表行也用大播放页同款渐变；放大半径让相邻行落在同一色段不割裂。
     val monetTint = rememberMonetContentTint()
     // [1.4.32·验收图1] 分隔线高度(px)与回退色，仅 drawDivider=true 时用。

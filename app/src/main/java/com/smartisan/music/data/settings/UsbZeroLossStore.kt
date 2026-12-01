@@ -55,7 +55,12 @@ object UsbZeroLossStore {
             UsbVolume.HardwareVerification.UNAVAILABLE -> true
             UsbVolume.HardwareVerification.VERIFIED -> false
         }
-        if (enabled && UsbVolume.sessionActiveFlow.value && unverified &&
+        // [1.4.35·假独占期漏拦修复] 旧条件含 `UsbVolume.sessionActiveFlow.value`，导致
+        // 「刚开独占、UAC 会话还没建立」时该值为 false → 闸门被整个绕过：TEARS DSP 在
+        // hwVer=UNAVAILABLE 下仍能开零损失（实测日志），随后满档白噪。
+        // 会话是否建立与"能否安全开零损失"无关——安全凭证只有 L3 试音。去掉会话前提，
+        // unverified 一律拦（用户已拍板从严、接受误伤、可走 L3 试音自救）。
+        if (enabled && unverified &&
             !com.smartisan.music.playback.UsbVolumeProbe.isL3Verified() // [A4] L3 音频域闭环通过则放行
         ) {
             val reason = UsbVolume.zeroLossHardwareGateReason()

@@ -21,6 +21,12 @@ Smartisan Music is one of the clearest expressions of that idea. Its turntable, 
 
 Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as its visual and interaction reference and rebuilds it with a modern Android stack. The interface is built entirely with Jetpack Compose and custom Smartisan components, preserving the original drawables, NinePatch assets, selectors, visual language, and layout proportions. Media scanning, background playback, queues, favorites, playlists, and persistence are rebuilt entirely on public Android APIs. The app reads and plays audio stored on the device and contains no built-in content catalog, account system, or media distribution service.
 
+> **Current version: 1.4.44 (versionCode 108)** · signed `CN=Chuizi Music`. Installers are on [Releases](../../releases).
+>
+> This project was forked from an open-source reference project (whose release was **0.3.0**). Two documents describe "how we differ from upstream" from different angles — please don't confuse them:
+> - **[EVOLUTION.md](EVOLUTION.md)** — our **evolution / net additions since upstream 0.3.0**: what we built on top of that starting point (hi-res audio stack, USB DAC exclusivity, DSD/BASS transcoding, diagnostics module, metadata governance, etc.).
+> - **[CHANGELOG.md](CHANGELOG.md)** / [full changelog](docs/锤子音乐-完整更新日志.md) — our **own version-by-version history** (what changed in each 1.4.x release).
+
 ## Improvements over the original
 
 - **Compose UI**: The app shell, library, search, favorites, playlists, settings, and playback screen use Compose. Screens are organized by feature, with shared Smartisan components for resource drawing, title bars, lists, and gestures.

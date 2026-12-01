@@ -64,6 +64,12 @@ internal class StreamingPcmDataSource(
     private var headerOffset: Int = 0
     private var ffmpegHeaderSkipped: Boolean = false
 
+    // [1.4.41·真无缝混音] ffmpeg 字节流真交叉淡化：尾部窗口预取下一曲、等功率混合。
+    private var xfade: PcmCrossfadeMixer? = null
+    private var xfadeAttempted = false
+    private val playbackModeActive: Boolean
+        get() = BassDspConfig.reverseEnabled() || BassDspConfig.playbackSpeedX100() != 100
+
     override fun addTransferListener(transferListener: TransferListener) {
         listeners.add(transferListener)
     }
@@ -97,13 +103,27 @@ internal class StreamingPcmDataSource(
         headerOffset = 0
         ffmpegHeaderSkipped = false
         stdoutBytes.set(0L)
+        xfade = null
+        xfadeAttempted = false
 
         // [R165] 旧实现是整数除法（bytesPerSec=176400），最多偏 1 秒；改成小数秒，
         // ffmpeg 的 -ss 本来就接受 103.969 这种写法。
-        val seekSeconds: Double = if (dataSpec.position > 44L) {
+        var seekSeconds: Double = if (dataSpec.position > 44L) {
             (dataSpec.position - 44L).toDouble() / bytesPerSec.toDouble()
         } else {
             0.0
+        }
+        // [1.4.41·真混音闭环] 本曲若是上一首真混音淡入过的，跳过已播 intro，避免重复开头。
+        // 与 BASS 版同一口径：只在 dataSpec position 还落在已混开头区间内时才续接。
+        val skipIntro = BassCrossfadeQueue.consumeSkipFor(sourceUri)
+        if (skipIntro > 0L) {
+            val skipSec = skipIntro.toDouble() / bytesPerSec.toDouble()
+            seekSeconds += skipSec
+            AppLog.i(
+                "StreamPcm",
+                "真混音续接：跳过已播 intro ${skipIntro}B (${"%.2f".format(skipSec)}s)" +
+                    " uri=${sourceUri.toString().takeLast(40)}",
+            )
         }
         // [R162·用户最痛的一条] 从 -ss 起转后，pipe 里只剩 (整曲 - 已跳过) 的数据；
         // 若仍按整曲长度返回，EXO 会读到 pipe 的 -1 并判「流提前结束」→ EOFException
@@ -154,6 +174,27 @@ internal class StreamingPcmDataSource(
                 skipRemaining -= skipped
             }
         }
+        // [1.4.41·真无缝混音] 若已进入混音会话，直接从 mixer 读混合 PCM（当前曲尾淡出+下一曲头淡入）。
+        val activeXfade = xfade
+        if (activeXfade != null) {
+            val got = activeXfade.read(buffer, offset, length, ins)
+            if (got > 0) {
+                stdoutBytes.addAndGet(got.toLong())
+                return got
+            }
+            // 混音读完：登记跳过长度、标记完成，本曲到头，Media3 切下一曲。
+            val consumed = activeXfade.consumedBytes
+            activeXfade.finish()
+            xfade = null
+            BassCrossfadeQueue.markRealMixFinished()
+            BassCrossfadeQueue.markSkippedIntro(
+                BassCrossfadeQueue.nextFor(sourceUri),
+                consumed,
+            )
+            AppLog.i("StreamPcm", "真混音完成，本曲收口 skip=$consumed")
+            return C.RESULT_END_OF_INPUT
+        }
+
         val n = try {
             ins.read(buffer, offset, length)
         } catch (e: Exception) {
@@ -164,6 +205,53 @@ internal class StreamingPcmDataSource(
         if (firstFrameLogged.compareAndSet(false, true)) {
             AppLog.i("StreamPcm", "stdout首帧已读出 bytes=$n uri=${sourceUri.toString().takeLast(48)}")
         }
+        // [1.4.41] 尾部窗口探测：智能过渡开、未试过、非倒放/变速、剩余 ≤ fade 字节、有下一曲
+        // → 启动真混音。判定与 BassPcmDataSource 同一口径（复用队列桥）。
+        if (!xfadeAttempted && !playbackModeActive &&
+            BassCrossfadeQueue.crossfadeAllowed() && // [1.4.42·方向B] 开关开且随机播放才叠加；顺序播放走 gapless
+            totalLength > 0L
+        ) {
+            val remaining = totalLength - 44L - stdoutBytes.get()
+            val fadeBytes = (
+                com.smartisan.music.data.settings.SmartCrossfadeStore.currentDurationSec() *
+                    44100f * 2f * 2f
+                ).toLong()
+            if (remaining in 1L..fadeBytes) {
+                val nextUri = BassCrossfadeQueue.nextFor(sourceUri)
+                if (nextUri == null && !BassCrossfadeQueue.hasEntry(sourceUri)) {
+                    // 队列桥还没登记，等后续 read 重试（同 R140 口径，不永久放弃）
+                } else if (nextUri != null) {
+                    xfadeAttempted = true
+                    val mixer = PcmCrossfadeMixer(
+                        context, nextUri,
+                        com.smartisan.music.data.settings.SmartCrossfadeStore.currentDurationSec().toFloat(),
+                    )
+                    if (mixer.start()) {
+                        xfade = mixer
+                        BassCrossfadeQueue.markRealMixActive()
+                        AppLog.i(
+                            "StreamPcm",
+                            "进入真混音窗口 remaining=$remaining fadeBytes=$fadeBytes" +
+                                " next=${nextUri.toString().takeLast(40)}",
+                        )
+                        // 本帧起改从 mixer 读（mixer 从 ins 续读当前曲尾部，刚读的 n 字节属
+                        // 窗口前最后一块，丢弃可忽略）。立刻取一帧混合 PCM，避免返回未淡化的
+                        // 原始字节造成音量突跳；若 mixer 立即结束则本曲收口。
+                        val got = mixer.read(buffer, offset, length, ins)
+                        if (got > 0) {
+                            stdoutBytes.addAndGet(got.toLong())
+                            return got
+                        }
+                        mixer.finish()
+                        xfade = null
+                        BassCrossfadeQueue.markRealMixFinished()
+                        return C.RESULT_END_OF_INPUT
+                    } else {
+                        AppLog.w("StreamPcm", "真混音启动失败（下一曲管道打不开），本曲正常收口")
+                    }
+                }
+            }
+        }
         return n
     }
 
@@ -173,6 +261,9 @@ internal class StreamingPcmDataSource(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        // [1.4.41] 提前关闭（用户切歌/退出）时收掉混音子进程，避免 ffmpeg 泄漏。
+        xfade?.finish()
+        xfade = null
         val read = stdoutBytes.get()
         val expected = (totalLength - 44L).coerceAtLeast(0L)
         // [护栏 G-08·台账登记] 判失败的唯一依据：连一帧 PCM 都没读出来（真正空壳/无法解码）。

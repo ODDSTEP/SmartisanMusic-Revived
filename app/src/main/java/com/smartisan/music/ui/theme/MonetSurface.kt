@@ -26,7 +26,7 @@ import com.smartisan.music.data.settings.MonetStore
  * 开关归属（用户拍板）：
  *  - 「莫奈取色」主开关 [enabled]：底栏选中、顶栏方块、播放列表/随机按钮、搜索方块、
  *    列表按下高亮、大播放页背景晕染、顶栏/底栏表面色。
- *  - 「背景莫奈化」子开关 [backgroundEnabled]（依赖主开关）：只管白色内容背景铺莫奈渐变。
+ *  - 「背景莫奈化」开关 [backgroundEnabled]（[v34] 完全独立，不依赖主开关）：只管白色内容背景铺莫奈渐变。
  *
  * 已删除 v13/v14 的「文字莫奈化」开关与全部语义角色取色 token。
  */
@@ -78,14 +78,13 @@ fun monetEnabled(): Boolean {
 
 /**
  * 背景莫奈化开关：只管白色内容背景铺莫奈渐变。
- * 依赖主开关——只有「莫奈取色」开启时才生效；主开关关则恒 false。
+ * [v34] 完全独立——只由「背景莫奈化」开关决定，莫奈取色主开关开/关都不带动。
  * [v17] M3 模式下子开关收起、内部默认全铺，故视为开启。
  */
 @Composable
 fun monetBackgroundEnabled(): Boolean {
-    val enabled by MonetStore.enabled.collectAsState()
     val background by MonetStore.backgroundEnabled.collectAsState()
-    return m3Active() || (enabled && background)
+    return m3Active() || background
 }
 
 /**
@@ -203,10 +202,11 @@ private fun contrastRatio(a: Color, b: Color): Float {
  */
 @Composable
 fun monetAccentDivider(): Color? {
-    val enabled by MonetStore.enabled.collectAsState()
+    // [v34] 背景莫奈化完全独立：这条衔接细线只由「背景莫奈化 + 渐变过渡关」决定，
+    // 不再叠加莫奈取色主开关（否则背景独立了这条线仍被主开关卡住，解耦不彻底）。
     val background by MonetStore.backgroundEnabled.collectAsState()
     val transition by MonetStore.playbackTransition.collectAsState()
-    val on = (enabled || m3Active()) && background && !transition
+    val on = (m3Active() || background) && !transition
     if (!on) return null
     // [v19·衔接细线] 用户拍板：颜色改成与底部导航栏「被选中状态图标」的颜色一致。
     // 底栏选中图标取色 = currentThemePalette()?.onPrimaryContainer（见 SmartisanBottomTabItem）。
@@ -260,7 +260,12 @@ fun monetSurface(baseRes: Int, amount: Float = 0.10f): Color {
 fun monetPlaybackSurface(baseRes: Int, amount: Float = 0.12f): Color {
     val base = colorResource(baseRes)
     if (!monetBackgroundEnabled() && !perElementActive()) return base
-    val palette = currentThemePalette() ?: return base
+    // [1.4.36·方案B同类项修复] 原取色用 currentThemePalette()（吃莫奈取色主开关闸门）：
+    // 彩色主题+只开「背景莫奈化」不开莫奈取色时它返回 null → return base 白 → 方案B下
+    // 整个小播放栏是白、不吃背景莫奈化显粉，与方案A主体(monetContentBackground→activePalette)
+    // 两套取色源、两版反复出错。用户已拍板"要改"：方案B纯色底也是小播放栏主体，应与主体同源
+    // 走 activePalette()（不吃主开关）。关掉背景莫奈化时上面已 return base，零改动。
+    val palette = activePalette()
     return blend(base, palette.ink, amount)
 }
 
@@ -277,7 +282,11 @@ fun monetPlaybackSurface(baseRes: Int, amount: Float = 0.12f): Color {
 fun monetPlaybackGradientEnd(baseRes: Int, amount: Float = 0.12f): Color {
     val base = colorResource(baseRes)
     if (!monetEnabled() && !monetBackgroundEnabled() && !perElementActive()) return base
-    val palette = currentThemePalette() ?: return base
+    // [1.4.35·渐变过渡解耦] 原取色用 currentThemePalette()：它受「莫奈取色」主开关闸门控制，
+    // 彩色主题+不开莫奈取色时返回 null → 只开「背景莫奈化」的用户开了渐变过渡也不显色。
+    // 小播放栏底色走 activePalette()（吃背景莫奈化），渐变收口色也改用同源，
+    // 两条链取色一致；放行条件不变（三开关任一），关闭时仍返回 base 零改动。
+    val palette = activePalette()
     return blend(base, palette.ink, amount)
 }
 
@@ -302,9 +311,18 @@ internal data class MonetContentTint(val inner: Color, val middle: Color, val ou
  * 背景莫奈化关闭 / 无可取色时返回 null，调用点回退原色零改动。
  */
 @Composable
-internal fun rememberMonetContentTint(): MonetContentTint? {
+internal fun rememberMonetContentTint(forceTransition: Boolean = false): MonetContentTint? {
     // [v19·逐元素·修正6] 逐元素开启时也放行背景渐变（原被背景莫奈化子开关挡回）。
-    if (!monetBackgroundEnabled() && !perElementActive()) return null
+    // [1.4.39·⑦口径②] forceTransition=true（小播放栏渐变功能开启）时，放行条件放宽到
+    // 四开关任一：monetEnabled() 已含(莫奈主开关||M3固化)，monetBackgroundEnabled() 已含
+    // (M3固化||背景莫奈化)，perElementActive()=逐元素。于是"只开莫奈主开关、不开背景莫奈化"
+    // 时主体也铺渐变。默认 false 的其他调用点（列表/排序栏/空白区）行为完全不变，不扩范围。
+    val anyMonet = monetEnabled() || monetBackgroundEnabled() || perElementActive()
+    if (forceTransition) {
+        if (!anyMonet) return null
+    } else if (!monetBackgroundEnabled() && !perElementActive()) {
+        return null
+    }
     val palette = activePalette()
     return MonetContentTint(
         palette.surface.copy(alpha = 0.34f),
@@ -400,8 +418,11 @@ internal const val MonetContentGlowRadius = 2600f
  * 归「背景莫奈化」子开关。
  */
 @Composable
-internal fun Modifier.monetContentBackground(base: Color): Modifier {
-    val tint = rememberMonetContentTint() ?: return this.background(base)
+internal fun Modifier.monetContentBackground(
+    base: Color,
+    forceTransition: Boolean = false,
+): Modifier {
+    val tint = rememberMonetContentTint(forceTransition = forceTransition) ?: return this.background(base)
     return this.drawBehind {
         drawRect(base)
         drawRect(monetContentBrush(tint, MonetContentGlowRadius))

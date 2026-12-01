@@ -640,9 +640,15 @@ private fun TrackInfoEditOverlay(
     // 4) 保存入口：先拿写权限再落盘
     fun requestSave() {
         if (!saving && resolvedPath != null) {
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                // 1.2.19：补录行（DFF/DSF/WV…）拿不到 audio/media Uri 时，
-                // 用文件真实路径向系统申请写授权，否则编辑这些格式会静默失败
+            // [1.4.43·编辑DSD保存失败] 补录行（DFF/DSF/WV…，mediaId="f<Files表_id>"）的
+            // resolvedUri 是 MediaStore.Files 表 URI，不是 audio/media item。SDK30+
+            // createWriteRequest 对非 Media item URI 抛
+            // "All requested items must be Media items" → 保存红字失败。
+            // 而 doWrite() 用 SongTagEditor.write(File(path)) 直接写文件内标签，
+            // 再写 TagOverrideStore 覆盖层 + MediaStore.update，本就不依赖系统写授权。
+            // 故补录行跳过 createWriteRequest 直接落盘；只有 audio/media 正规行才走授权。
+            val isFileBackfill = track?.mediaId?.let { it.toLongOrNull() == null } == true
+            if (android.os.Build.VERSION.SDK_INT >= 29 && !isFileBackfill) {
                 val uri = resolvedUri ?: return
                 pendingSaveAfterGrant = true
                 runCatching {
@@ -661,6 +667,9 @@ private fun TrackInfoEditOverlay(
                     hintIsError = true
                     hintText = context.getString(R.string.edit_song_info_failed, it.message ?: "—")
                 }
+            } else if (isFileBackfill && android.os.Build.VERSION.SDK_INT >= 29) {
+                // 补录行：无需系统授权，直接落盘（文件标签 + 覆盖层 + MediaStore.update）
+                doWrite()
             } else {
                 val granted =
                     androidx.core.content.ContextCompat.checkSelfPermission(

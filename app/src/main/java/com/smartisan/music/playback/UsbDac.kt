@@ -80,6 +80,14 @@ object UsbDac {
 
         val deviceName: String
 
+        /**
+         * [1.4.41] 稳定设备指纹：用 VID:PID:序列号（无序列号退化为产品名），
+         * 不含易变的 `/dev/bus/usb/xxx/xxx` 节点号。USB 重枚举/换端口后 deviceName 会变，
+         * 但同一台 DAC 的 stableId 恒定——硬件音量 L3 验证态据此保持，避免误判"换设备"清 VERIFIED。
+         */
+        val stableId: String
+            get() = deviceName
+
         /** 输出采样率（本次独占协商出来的） */
         val sampleRate: Int
 
@@ -232,6 +240,15 @@ object UsbDac {
 
         override val deviceName: String
             get() = try { dev.deviceName } catch (t: Throwable) { "" }
+
+        // [1.4.41] 稳定指纹：VID:PID:序列号（型号+个体），不含设备节点号。
+        override val stableId: String
+            get() = runCatching {
+                val serial = try { dev.serialNumber } catch (t: Throwable) { null }
+                val product = try { dev.productName } catch (t: Throwable) { null }
+                val tail = serial?.takeIf { it.isNotBlank() } ?: product?.takeIf { it.isNotBlank() } ?: "?"
+                "${dev.vendorId}:${dev.productId}:$tail"
+            }.getOrDefault(deviceName)
 
         override val alive: Boolean
             get() = life.read {

@@ -171,34 +171,29 @@ internal class ChuiziCustomNotificationProvider(
         // ---- 收藏键：收起态 + 展开态都挂上，图标随收藏状态切换 ----
         val modeButton = buttons.buttonFor(session, NotificationSlot.PlaybackMode)
         val favoriteButton = buttons.buttonFor(session, NotificationSlot.Favorite)
-        // [1.4.26] 收藏换单张矢量，状态靠颜色区分：未收藏=主文字色，已收藏=品牌红。
-        // 旧实现用两张形状不同的位图（add/cancel），抠图形状本身就很丑。
+        // [1.4.39·⑤] 收藏/模式键改为"按状态切换自带颜色的资源"，彻底不走 setColorFilter：
+        // vivo 深度 ROM 上 RemoteViews.setInt("setColorFilter") 对 vector drawable 失效，
+        // 图标永远显示 path 自带白色（用户实测"喜欢永远白、不随状态变红"）。
+        // 现在每个状态一张自带颜色的 vector（红=notif_mode_active / 主文字色=notif_text_primary，
+        // 均已在 values/values-night 昼夜适配），setImageViewResource 切换，Rom 无关。
         val favorite = buttons.isFavorite(session)
-        collapsed.setImageViewResource(R.id.notif_btn_favorite, R.drawable.notif_vec_favorite)
-        expanded.setImageViewResource(R.id.notif_btn_favorite, R.drawable.notif_vec_favorite)
-        val favoriteColor =
-            if (favorite) context.getColor(R.color.notif_mode_active) else primaryColor
-        collapsed.setInt(R.id.notif_btn_favorite, "setColorFilter", favoriteColor)
-        expanded.setInt(R.id.notif_btn_favorite, "setColorFilter", favoriteColor)
-        expanded.setImageViewResource(R.id.notif_btn_mode, buttons.modeIconRes(session))
-        // [1.4.25·R69] 模式键"已开启"时染成品牌红：循环开/关的原厂图是同一造型、
-        // 只差 40% 透明度，用户实测「无论开还是关图标颜色都一样」。加一档色相差之后，
-        // 红色=循环/单曲/随机开着，灰=全关，扫一眼就能判断。
-        // [1.4.26] 列表循环开/关共用同一张 repeat 矢量：开=品牌红，关=55% 主文字色。
-        // 旧实现靠"两张形状不同的位图 + 40% 透明"区分，形状差异大且都很难看。
-        val modeOffColor =
-            android.graphics.Color.argb(
-                140,
-                android.graphics.Color.red(primaryColor),
-                android.graphics.Color.green(primaryColor),
-                android.graphics.Color.blue(primaryColor),
-            )
-        expanded.setInt(
-            R.id.notif_btn_mode,
-            "setColorFilter",
-            if (buttons.isModeActive(session)) context.getColor(R.color.notif_mode_active)
-            else modeOffColor,
-        )
+        val favoriteRes = if (favorite) R.drawable.notif_ic_fav_on else R.drawable.notif_ic_fav_off
+        collapsed.setImageViewResource(R.id.notif_btn_favorite, favoriteRes)
+        expanded.setImageViewResource(R.id.notif_btn_favorite, favoriteRes)
+        // 模式键：按 shuffle / repeat_one / repeat 选形状 + 开/关选颜色，都是自带色资源。
+        // 开启态一律红；关闭态列表循环用主文字色。单曲/随机本身就是"开"，恒红。
+        val shuffle = runCatching { player.shuffleModeEnabled }.getOrDefault(false)
+        val repeatMode = runCatching { player.repeatMode }
+            .getOrDefault(androidx.media3.common.Player.REPEAT_MODE_OFF)
+        val modeActive = buttons.isModeActive(session)
+        val modeRes = when {
+            shuffle -> R.drawable.notif_ic_shuffle_on
+            repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE ->
+                R.drawable.notif_ic_repeat_one_on
+            modeActive -> R.drawable.notif_ic_repeat_on
+            else -> R.drawable.notif_ic_repeat_off
+        }
+        expanded.setImageViewResource(R.id.notif_btn_mode, modeRes)
         modeButton?.let { button ->
             runCatching {
                 actionFactory.createCustomActionFromCustomCommandButton(session, button).actionIntent

@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
+import com.smartisan.music.ui.theme.activePalette
+import com.smartisan.music.ui.theme.currentThemePalette
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -153,6 +155,16 @@ internal fun SmartisanSongRow(
     // 1.3.5 实验性功能：不播放 DSD 格式音频时，该行变灰且不可点击
     val excludeDsd by PlaybackPolicy.excludeDsdFlow.collectAsState()
     val dsdFiltered = excludeDsd && item.isDsdItem()
+    // [v34-E] 编辑态被选中行：灰色小字在主题选中底上太灰看不清，只在这一行换成
+    // onPrimaryContainer（选中底的标准前景色）；其它行/状态保持官方 list_text_color_small。
+    val secondaryTextColor =
+        if (editMode && selected) {
+            // [1.4.35·编辑态选中行灰字解耦] 改用 activePalette（不吃莫奈主开关），
+            // 彩色主题+不开莫奈取色时选中行灰字也能换成主题前景色，不再回退官方灰字。
+            activePalette().onPrimaryContainer
+        } else {
+            colorResource(R.color.list_text_color_small)
+        }
     // 1.3.6：点击被过滤的 DSD 行时弹出与「播放失败 / 不支持的音乐格式」同款的悬浮提示
     val context = androidx.compose.ui.platform.LocalContext.current
     CompositionLocalProvider(
@@ -239,7 +251,7 @@ internal fun SmartisanSongRow(
                                 textDirection = textDirection,
                                 color =
                                     smartisanPressedTextColor(
-                                        colorResource(R.color.list_text_color_small),
+                                        secondaryTextColor,
                                         pressed,
                                     ),
                                 fontSize = smartisanTextSize(R.dimen.text_size_micro),
@@ -258,7 +270,7 @@ internal fun SmartisanSongRow(
                         TextStyle(
                             color =
                                 smartisanPressedTextColor(
-                                    colorResource(R.color.list_text_color_small),
+                                    secondaryTextColor,
                                     pressed,
                                 ),
                             fontSize = smartisanTextSize(R.dimen.text_size_micro),
@@ -275,7 +287,7 @@ internal fun SmartisanSongRow(
                             TextStyle(
                                 color =
                                     smartisanPressedTextColor(
-                                        colorResource(R.color.list_text_color_small),
+                                        secondaryTextColor,
                                         pressed,
                                     ),
                                 fontSize = smartisanTextSize(R.dimen.text_size_micro),
@@ -295,7 +307,7 @@ internal fun SmartisanSongRow(
                             TextStyle(
                                 color =
                                     smartisanPressedTextColor(
-                                        colorResource(R.color.list_text_color_small),
+                                        secondaryTextColor,
                                         pressed,
                                     ),
                                 fontSize = smartisanTextSize(R.dimen.text_size_micro),
@@ -313,7 +325,7 @@ internal fun SmartisanSongRow(
                         TextStyle(
                             color =
                                 smartisanPressedTextColor(
-                                    colorResource(R.color.list_text_color_small),
+                                    secondaryTextColor,
                                     pressed,
                                 ),
                             fontSize = smartisanTextSize(R.dimen.text_size_micro),
@@ -381,6 +393,8 @@ private fun SongRowVisibilityEye(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    // [1.4.35·眼睛连点写库终态] 每次点击先 cancel 旧动画协程，只有最后一次落库。
+    var eyeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val frame =
         if (pendingHidden != null && eyeTime.value < 160f) {
             val index = (eyeTime.value / 10).toInt().coerceIn(0, 15)
@@ -396,27 +410,34 @@ private fun SongRowVisibilityEye(
             interaction,
             null,
             role = Role.Button,
-            onClick =
+                onClick =
                 smartisanClick {
-                    if (pendingHidden == null) {
-                        val target = !displayedHidden
-                        // [1.4.33] pendingHidden 在点击瞬间置位（状态已提升到父级），
-                        // 父级文字的 brightAlpha 立刻开始 300ms 渐变，与下面眨眼同步。
-                        onPendingChange(target)
-                        Toast.makeText(
-                                context.applicationContext,
-                                context.getString(
-                                    if (target) R.string.hiden_dir else R.string.shown_dir
-                                ),
-                                Toast.LENGTH_SHORT,
-                            )
-                            .show()
+                    // [v34-B·连点不吞] 旧代码只在 pendingHidden==null 时响应点击，眨眼 300ms 期间
+                    // 的连点全部被丢弃（"睁↔闭后有一段时间点不动"）。改成任何时候都响应：
+                    // 目标以 pendingHidden（动画中的目标）为准取反，保证连点每次都反向切换；
+                    // eyeTime.snapTo(0f) 会取消上一次 animateTo，旧协程在 animateTo 处抛
+                    // CancellationException → 旧目标不会落库，只认最后一次点击的终态。
+                    val base = pendingHidden ?: displayedHidden
+                    val target = !base
+                    // pendingHidden 在点击瞬间置位（状态已提升到父级），
+                    // 父级文字的 brightAlpha 立刻开始 300ms 渐变，与下面眨眼同步。
+                    onPendingChange(target)
+                    Toast.makeText(
+                            context.applicationContext,
+                            context.getString(
+                                if (target) R.string.hiden_dir else R.string.shown_dir
+                            ),
+                            Toast.LENGTH_SHORT,
+                        )
+                        .show()
+                    eyeJob?.cancel()
+                    eyeJob =
                         scope.launch {
                             eyeTime.snapTo(0f)
                             eyeTime.animateTo(300f, tween(300, easing = LinearEasing))
-                            onVisibilityChange(target)
+                            // 协程未被取消 = 仍是最后一次点击，才落库（连点防误写）。
+                            if (eyeTime.value >= 300f) onVisibilityChange(target)
                         }
-                    }
                 },
         ),
     )

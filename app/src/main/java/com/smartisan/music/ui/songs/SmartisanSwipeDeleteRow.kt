@@ -205,17 +205,23 @@ internal fun SmartisanSwipeDeleteRow(
                                 .clickable(
                                     interaction,
                                     null,
-                                    enabled = openKey == key && pendingHidden == null,
+                                    // [v34-B·连点不吞] 去掉 pendingHidden==null 门槛：眨眼期间连点
+                                    // 不再被禁用。目标以动画中的 pendingHidden 取反，snapTo 打断旧动画，
+                                    // 只认最后一次点击终态。
+                                    enabled = openKey == key,
                                     role = Role.Button,
                                     onClick = smartisanClick {
-                                        pendingHidden = !displayedHidden
+                                        pendingHidden = !(pendingHidden ?: displayedHidden)
                                         scope.launch {
                                             eyeTime.snapTo(0f)
+                                            val target = pendingHidden
                                             eyeTime.animateTo(
                                                 300f,
                                                 tween(300, easing = LinearEasing),
                                             )
-                                            onHide?.invoke(::close)
+                                            if (eyeTime.value >= 300f && target == true) {
+                                                onHide?.invoke(::close)
+                                            }
                                         }
                                     },
                                 ),

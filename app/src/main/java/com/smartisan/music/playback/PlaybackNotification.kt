@@ -164,7 +164,7 @@ internal class ChuiziNotificationProvider(
      *
      * [1.4.25·R62] 从原厂九宫图 `btn_playing_*` 换成抠图重制的 `notif_big_mode_*`：
      * 原厂 .9.png 画布 169×167 但图形只占中间一小块，塞进 44dp 框再叠 12dp padding，
-     * 实际图形只剩几 dp（用户："小到几乎看不见"）。新图已裁到 alpha 包围盒并
+     * 实际图形只剩几 dp（用户："小到我都他妈看不见"）。新图已裁到 alpha 包围盒并
      * 按 96px 撑满，和收藏/播放键同一套规格。
      */
     fun modeIconRes(session: MediaSession): Int {

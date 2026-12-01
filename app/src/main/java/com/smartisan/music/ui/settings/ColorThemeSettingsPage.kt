@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -92,7 +94,9 @@ internal fun ColorThemeSettingsPage(
     val deepBackgroundEnabled by MonetStore.deepBackgroundEnabled.collectAsState()
     val separatorEnabled by MonetStore.separatorEnabled.collectAsState()
     val playbackTransition by MonetStore.playbackTransition.collectAsState()
+    val playbackSeamCurve by MonetStore.playbackSeamCurve.collectAsState()
     val perElementEnabled by MonetStore.perElementEnabled.collectAsState()
+    val playbackButtonMonet by MonetStore.playbackButtonMonetEnabled.collectAsState()
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     Column(modifier = modifier.fillMaxSize().libraryTexture(pageDeep = true)) {
@@ -151,12 +155,13 @@ internal fun ColorThemeSettingsPage(
                         if (enabled) MonetColors.refresh(context)
                     },
                 )
+                // [v34·背景莫奈化独立] 不再依赖莫奈取色主开关，主开关开/关都不带动本开关。
                 MonetSwitchRow(
                     labelRes = R.string.monet_background,
                     checked = backgroundEnabled,
                     isLast = false,
-                    enabled = !isM3FixedTheme && monetEnabled,
-                    hintRes = monetDisabledHint ?: R.string.monet_sub_switch_hint,
+                    enabled = !isM3FixedTheme,
+                    hintRes = monetDisabledHint,
                     onCheckedChange = { enabled ->
                         scope.launch { MonetStore.setBackground(context, enabled) }
                         if (enabled) MonetColors.refresh(context)
@@ -164,11 +169,12 @@ internal fun ColorThemeSettingsPage(
                 )
                 // [1.4.29·R125] 「背景莫奈化」的子选项：全局所有页面的空白区统一用暗档。
                 // 默认关 = 只有更多页与设置页暗一档；开启 = 全 App 统一暗档。
+                // [v34] 空白区统一加深：改为只依赖「背景莫奈化」，不再看莫奈取色主开关。
                 MonetSwitchRow(
                     labelRes = R.string.monet_deep_background,
                     checked = deepBackgroundEnabled,
                     isLast = false,
-                    enabled = !isM3FixedTheme && monetEnabled && backgroundEnabled,
+                    enabled = !isM3FixedTheme && backgroundEnabled,
                     hintRes = monetDisabledHint ?: R.string.monet_deep_background_hint,
                     descOn = stringResource(R.string.monet_deep_background_desc_on),
                     descOff = stringResource(R.string.monet_deep_background_desc_off),
@@ -191,14 +197,54 @@ internal fun ColorThemeSettingsPage(
                 )
                 // [1.4.28] 配色方案只保留「同色深浅」，删掉「同色+细线」「淡渐变」两项，
                 // 因此不再需要方案选择器；字母颜色改为始终按对比度自动选择，开关一并删除。
+                // [1.4.42·三角改正] 播放栏渐变过渡开关：标题右侧矢量三角**纯展示、不可点击**，
+                // 只反映下方 9 形状选项的收起/展开状态；开关的开/关**单值决定**选项展开。
+                // 开=▼展开、关=▲收起；动画复用 SmartisanCaret 240ms 翻转。用户明确：三角不支持点击。
                 MonetSwitchRow(
                     labelRes = R.string.monet_playback_transition,
                     checked = playbackTransition,
-                    // [1.4.25·R43] 改为 mid，让下面的「逐元素取色」成为整张卡的唯一 bottom 收口，
-                    // 避免两张 bottom 卡之间不衔接。
+                    // [1.4.41] 下面紧跟可折叠的「收口曲线」选择卡，故本行不是末项。
                     isLast = false,
+                    trailingCaret = { down ->
+                        // [1.4.43 修复] 此前漏传 modifier → Canvas 拿到 0×0 → w=12dp.coerceAtMost(0)=0
+                        // → 三角完全不可见（台账 23:05 虚报坐实）。外层 Box 是 28.dp，
+                        // fillMaxSize 让 Canvas 拿到 28×28，drawscope 内按 contentWidth=12.dp 画并居中。
+                        com.smartisan.music.ui.components.SmartisanCaret(
+                            pointingDown = down,
+                            contentWidth = 12.dp,
+                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                            color = colorResource(R.color.setting_item_text_colorlist),
+                        )
+                    },
+                    // 三角方向完全由开关状态决定：开=▼（caretExpanded=true）、关=▲。
+                    caretExpanded = playbackTransition,
+                    // 不传 onCaretClick → 三角不可点击，纯状态展示。
                     onCheckedChange = { enabled ->
                         scope.launch { MonetStore.setPlaybackTransition(context, enabled) }
+                    },
+                )
+                // [1.4.41·4a/4b] 收口曲线选项全部放进卡片内、随过渡开关折叠展开。
+                // 9 形状：1.4.24 原版 + 现有 4 + 倒转 4；每个选项左侧画真实曲线示意图。
+                // [1.4.42] 展开只由 playbackTransition 单值控制，删掉独立 seamExpanded 状态。
+                if (playbackTransition) {
+                    PlaybackSeamCurvePicker(
+                        selectedOrdinal = playbackSeamCurve,
+                        enabled = !isM3FixedTheme,
+                        onSelect = { ordinal ->
+                            scope.launch { MonetStore.setPlaybackSeamCurve(context, ordinal) }
+                        },
+                    )
+                }
+                // [v34·G] 播放栏按钮莫奈化：新增独立开关，默认关、完全独立，
+                // 莫奈取色开着也不带动；只控制「播放列表 / 随机播放」两个按钮染色。
+                MonetSwitchRow(
+                    labelRes = R.string.monet_playback_button,
+                    checked = playbackButtonMonet,
+                    isLast = false,
+                    enabled = !isM3FixedTheme,
+                    hintRes = monetDisabledHint,
+                    onCheckedChange = { enabled ->
+                        scope.launch { MonetStore.setPlaybackButtonMonet(context, enabled) }
                     },
                 )
                 // [v19] 分隔栏三档已移除：用户实测浅色三档肉眼无区别，固定走最深档。
@@ -436,13 +482,27 @@ private fun MonetSwitchRow(
     /** [R136] 开/关后各弹一次说明，传 null 表示本开关不需要（只有"空白区统一加深"要求）。 */
     descOn: String? = null,
     descOff: String? = null,
+    /** [1.4.41·4c] 标题右侧可选的矢量三角（如"播放栏渐变过渡"的折叠开关）。 */
+    trailingCaret: (@Composable (pointingDown: Boolean) -> Unit)? = null,
+    caretExpanded: Boolean = false,
+    onCaretClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectSmartisanPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val switchState = rememberSmartisanSwitchState(checked, enabled, onCheckedChange)
     // [R136] 说明弹窗：与「音乐厅」按钮同一套交互——点开关 → 生效 → 弹一句"现在是什么意思"
     var descText by remember { mutableStateOf<String?>(null) }
+    // [1.4.36·第16点死代码修复] 弹窗触发必须与 switchState 内部绑定的回调同源。
+    // SmartisanSwitch 点击走 pointerInput→state.finish()→state 内部 onCheckedChange；由于下面
+    // 显式传了 state 参数，SmartisanSwitch 自己的 onCheckedChange 参数会被完全忽略——所以
+    // descText 必须设置在"绑定到 state 的这个 lambda"里，而不是另写一个永不被调用的 lambda
+    // （1.4.35 就是把 descText 塞进了被忽略的参数，点开关按钮永远不弹）。
+    val handleCheckedChange: (Boolean) -> Unit = { now ->
+        onCheckedChange(now)
+        val text = if (now) descOn else descOff
+        if (text != null) descText = text
+    }
+    val switchState = rememberSmartisanSwitchState(checked, enabled, handleCheckedChange)
     // [1.4.25·R44] 文字滚动总开关：开=超宽滚动（无省略号）；关=直接裁切（也无省略号）。
     val localContext = LocalContext.current
     val uiStore = remember(localContext) { com.smartisan.music.data.settings.UiSettingsStore(localContext) }
@@ -466,10 +526,9 @@ private fun MonetSwitchRow(
                     indication = null,
                     role = Role.Switch,
                     onValueChange = {
+                        // [1.4.36] 统一走 switchState.toggle()→handleCheckedChange→弹窗，
+                        // 与点开关按钮同源，不再另设 descText（避免两条路径逻辑分叉）。
                         switchState.toggle()
-                        val now = !checked
-                        val text = if (now) descOn else descOff
-                        if (text != null) descText = text
                     },
                 )
                 .absolutePadding(
@@ -495,9 +554,20 @@ private fun MonetSwitchRow(
                 ),
             maxLines = 1,
             softWrap = false,
-            // [1.4.25·R44] 不使用省略号：超宽直接裁切，开启滚动时靠滚动显示完整。
+            // [1.4.25·R44] 用户铁律：不要省略号，超宽直接裁切（滚动开启时靠滚动显示完整）。
             overflow = TextOverflow.Clip,
         )
+        // [1.4.42·三角改正] 标题右侧三角**纯展示、不可点击**：只反映 caretExpanded 状态。
+        // 展开=▼(pointingDown=true)、收起=▲；开关的开/关是唯一状态源。不再套 clickable，
+        // 也不再依赖 onCaretClick 决定是否显示（onCaretClick 参数保留仅为兼容签名，已无调用点传入）。
+        if (trailingCaret != null) {
+            Box(
+                Modifier.size(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                trailingCaret(caretExpanded) // caretExpanded=true(开)=▼，false(关)=▲
+            }
+        }
         if (showHint) {
             BasicText(
                 text = stringResource(hintRes),
@@ -514,14 +584,120 @@ private fun MonetSwitchRow(
                 overflow = TextOverflow.Clip,
             )
         }
-        // [1.4.28] 第四参是 enabled，旧实现写死 true：M3 固定主题下三个莫奈开关
-        // 实际上拨不动（switchState 内部拦了），但外观完全不置灰，用户判定"开关坏了"。
-        SmartisanSwitch(checked, onCheckedChange, Modifier, enabled, switchState)
+        // [1.4.36·第16点死代码修复] 由于显式传了 switchState，SmartisanSwitch 内部点击走的是
+        // state 绑定的 handleCheckedChange（已在上方并入弹窗逻辑），它自己的 onCheckedChange
+        // 参数被忽略。这里仍传同一个 handleCheckedChange 保持单一真值，避免再出现"两个 lambda、
+        // 一个死代码"的 1.4.35 事故。点开关按钮/点整行、开/关都弹。
+        SmartisanSwitch(
+            checked,
+            handleCheckedChange,
+            Modifier,
+            enabled,
+            switchState,
+        )
     }
     val tip = descText
     if (tip != null) {
         // [R136] 复用设置页同一个说明弹窗，样式与「音乐厅」开关完全一致
         SettingsDescDialog(stringResource(labelRes), tip) { descText = null }
+    }
+}
+
+/**
+ * [1.4.41] 播放栏收口曲线样式选择器 —— 9 形状（1.4.24 原版 + 原 4 + 倒转 4）。
+ * 每个选项左侧一张示意图：按该样式的真实曲线函数绘制上边界，并逐列填充渐变，
+ * 让"选项列表里看到的样子"与真机播放栏一致。选项行全部套卡片背景（4a）。
+ */
+@Composable
+private fun PlaybackSeamCurvePicker(
+    selectedOrdinal: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    val styles = com.smartisan.music.ui.theme.PlaybackSeamCurve.displayOrder
+    val accent = colorResource(R.color.notif_mode_active)
+    val ink = colorResource(R.color.setting_item_text_colorlist)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+            .alpha(if (enabled) 1f else 0.4f),
+    ) {
+        styles.forEachIndexed { index, style ->
+            val selected = style.ordinal == selectedOrdinal
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectSmartisanPressedAsState()
+            val focused by interaction.collectIsFocusedAsState()
+            val isLast = index == styles.lastIndex
+            val (bgRes, shadowRes) =
+                if (isLast)
+                    R.drawable.group_list_item_bg_bottom to R.drawable.list_content_item_bottom_shadow
+                else R.drawable.group_list_item_bg_mid to R.drawable.list_content_item_middle_shadow
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .smartisanShadowBackground(bgRes, shadowRes, pressed = pressed, focused = focused)
+                    .selectable(
+                        selected = selected,
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = smartisanClick { onSelect(style.ordinal) },
+                    )
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 示意图：播放栏小矩形 + 该样式的收口曲线（逐列渐变，与真机同口径）
+                Canvas(Modifier.size(56.dp, 30.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val topAnchor = h * 0.28f
+                    val bandBase = h * 0.82f
+                    var x = 0f
+                    val colW = 2f
+                    while (x < w) {
+                        val t = (x / w).coerceIn(0f, 1f)
+                        val rise = com.smartisan.music.ui.theme.seamCurveHeight(style, t)
+                        val yTop = topAnchor + (bandBase - topAnchor) * (1f - rise)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color.Transparent, accent.copy(alpha = 0.75f)),
+                                startY = yTop,
+                                endY = h,
+                            ),
+                            topLeft = androidx.compose.ui.geometry.Offset(x, yTop),
+                            size = androidx.compose.ui.geometry.Size(
+                                (colW + 0.5f).coerceAtMost(w - x),
+                                h - yTop,
+                            ),
+                        )
+                        x += colW
+                    }
+                }
+                Spacer(Modifier.size(14.dp))
+                BasicText(
+                    text = style.label,
+                    style = TextStyle(
+                        fontSize = smartisanTextSize(R.dimen.primary_text_size),
+                        color = smartisanStateColor(
+                            R.color.setting_item_text_colorlist,
+                            pressed = pressed,
+                            focused = focused,
+                        ),
+                    ),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
+                androidx.compose.material3.RadioButton(
+                    selected = selected,
+                    onClick = { onSelect(style.ordinal) },
+                    enabled = enabled,
+                )
+            }
+        }
     }
 }
 

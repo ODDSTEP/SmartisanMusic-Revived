@@ -488,11 +488,29 @@ internal fun SettingsRootPage(
                     onClick = { showHwVerify = true },
                 )
                 if (showHwVerify) {
+                    // [1.4.41] 不传 state 快照：弹窗内部直接 collectAsState，杜绝 Dialog 独立
+                    // Composition 下外部传参不随 StateFlow 更新、播完按钮不出现的重组断裂。
                     UsbVolumeVerifyDialog(
-                        state = l3State,
-                        onPlay = { com.smartisan.music.playback.UsbVolumeProbe.playTestTone(scope) },
+                        // [1.4.35·验证音播不出声修复] 假独占期没有活跃 UAC sink 时 playTestTone
+                        // 返回 false、测试音播不出。给出明确指引。
+                        // [1.4.39·②] 修并发：播放态点验证会让歌曲+测试音同时写 sink 出噪音，
+                        // 改为要求先暂停歌曲再验证（暂停态 G-51 挡住歌曲 PCM，测试音独占输出）。
+                        onPlay = {
+                            val started = com.smartisan.music.playback.UsbVolumeProbe.playTestTone(scope)
+                            if (!started) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "请先播放一首歌建立 USB 独占输出，然后暂停歌曲，再回来做硬件音量验证",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        },
                         onPass = {
-                            com.smartisan.music.playback.UsbVolumeProbe.confirmL3(true)
+                            // [1.4.39·④] 记下"是哪台 DAC 验证通过的"，同设备切歌重建会话时保留结论。
+                            // [1.4.41] 改用 stableId(VID:PID:序列号)，与 onSessionReady 同口径；
+                            // 旧 deviceName(/dev/bus/usb/...)重枚举会变，导致同设备被误判换机清 VERIFIED。
+                            val devName = com.smartisan.music.playback.UsbDacSinkRef.current?.stableId
+                            com.smartisan.music.playback.UsbVolumeProbe.confirmL3(true, devName)
                             showHwVerify = false
                         },
                         onFail = {
@@ -579,6 +597,15 @@ internal fun SettingsRootPage(
                 enabled = !directEngine,
                 lockedSummary =
                     if (directEngine) stringResource(R.string.usb_exclusive_direct_locked) else null,
+            )
+            // [1.4.35·独占提示拍板] 用户拍板不改"必须播一首歌才建立独占"的逻辑，
+            // 只在音频输出卡片下方加一行小字说明，消除"开了独占却显示未建立"的困惑。
+            // [1.4.36·第17点] 保持"音频输出卡片下方"位置（符合验收标准原文），
+            // 与上一条 directEngine 说明同款写法，真机确认可见。
+            BasicText(
+                stringResource(R.string.usb_exclusive_establish_hint),
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 2.dp),
+                style = settingsTextStyle(summary = true).copy(lineHeight = 19.sp),
             )
             if (showNewEngineRisk) {
                 NewEngineRiskDialog(
@@ -2100,12 +2127,15 @@ internal fun SettingsDescDialog(title: String, text: String, onDismiss: () -> Un
  */
 @Composable
 private fun UsbVolumeVerifyDialog(
-    state: com.smartisan.music.playback.UsbVolumeProbe.L3State,
     onPlay: () -> Unit,
     onPass: () -> Unit,
     onFail: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // [1.4.41·按钮不出现根治] 弹窗在自己这一层直接收集 StateFlow：测试音播完（6秒后）
+    // state 从 PLAYING→AWAIT_CONFIRM 时，本组合必定重组，"通过/不通过"按钮必然出现。
+    // 旧实现靠外部设置页传 state 快照，Dialog 独立 Composition 下传参不刷新 → 按钮不出现。
+    val state by com.smartisan.music.playback.UsbVolumeProbe.state.collectAsState()
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -2150,21 +2180,26 @@ private fun UsbVolumeVerifyDialog(
                     color = themedAccent(colorResource(R.color.btn_text_color_red)),
                 ),
             )
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                BasicText(
-                    stringResource(R.string.usb_hw_verify_fail),
-                    Modifier.clickable(onClick = onFail).padding(horizontal = 4.dp, vertical = 8.dp),
-                    style = TextStyle(fontSize = 14.sp, color = themedAccent(colorResource(R.color.btn_text_color_red))),
-                )
-                BasicText(
-                    stringResource(R.string.usb_hw_verify_pass),
-                    Modifier.clickable(onClick = onPass).padding(horizontal = 4.dp, vertical = 8.dp),
-                    style = TextStyle(
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = themedAccent(colorResource(R.color.btn_text_color_red)),
-                    ),
-                )
+            // [1.4.35·验证体系架空修复] 「通过/不通过」只在测试音真的播完（AWAIT_CONFIRM）
+            // 后出现：测试音没播（PLAYING/NOT_DONE，如没有活跃 UAC sink）时根本不给确认入口，
+            // 从 UI 层杜绝「验证音频播不出声却能空点通过开零损失」。confirmL3 也加了状态校验兜底。
+            if (state == com.smartisan.music.playback.UsbVolumeProbe.L3State.AWAIT_CONFIRM) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    BasicText(
+                        stringResource(R.string.usb_hw_verify_fail),
+                        Modifier.clickable(onClick = onFail).padding(horizontal = 4.dp, vertical = 8.dp),
+                        style = TextStyle(fontSize = 14.sp, color = themedAccent(colorResource(R.color.btn_text_color_red))),
+                    )
+                    BasicText(
+                        stringResource(R.string.usb_hw_verify_pass),
+                        Modifier.clickable(onClick = onPass).padding(horizontal = 4.dp, vertical = 8.dp),
+                        style = TextStyle(
+                            fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            color = themedAccent(colorResource(R.color.btn_text_color_red)),
+                        ),
+                    )
+                }
             }
         }
     }
