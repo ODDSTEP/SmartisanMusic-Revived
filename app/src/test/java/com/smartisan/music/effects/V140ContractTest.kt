@@ -264,8 +264,9 @@ class V140ContractTest {
         val p = read("playback/PlaybackService.kt")
         assertTrue("frozen 阈值须为 1（一次即解卡）",
             p.contains("maxSinkReportFrozen = 1"))
+        // [1.4.45] seekTo 解卡动作仍在，只是位置改用保底值 rescuePos（curPos 退化时防从头播）
         assertTrue("须保留 seekTo 解卡动作",
-            p.contains("target.seekTo(curPos)"))
+            p.contains("target.seekTo(rescuePos)") || p.contains("target.seekTo(curPos)"))
     }
 
     /** ③ 切引擎独占重建：轮询等 DAC 重枚举 + 权限丢失时重弹 USB 授权框。 */

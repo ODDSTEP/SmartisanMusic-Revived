@@ -153,6 +153,18 @@ internal fun MorePage(
                                         onClose = { moreSubPage = null },
                                         modifier = Modifier.fillMaxSize(),
                                     )
+                                SettingsSecondaryPage.About ->
+                                    com.smartisan.music.updater.UpdateSettingsPage(
+                                        active = active,
+                                        onClose = { moreSubPage = null },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                SettingsSecondaryPage.OnlineMusic ->
+                                    com.smartisan.music.online.ui.OnlineMusicPage(
+                                        active = active,
+                                        onClose = { moreSubPage = null },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                                 // 下列页面不属于「更多」入口，理论上不会出现；保险起见回退到设置主页处理。
                                 else -> Unit
                             }
@@ -229,6 +241,8 @@ private fun MoreSubPageTitleStack(
                         SettingsSecondaryPage.Engine -> R.string.playback_engine
                         SettingsSecondaryPage.Theme -> R.string.theme_settings
                         SettingsSecondaryPage.ColorTheme -> R.string.color_theme
+                        SettingsSecondaryPage.About -> R.string.update_about_group
+                        SettingsSecondaryPage.OnlineMusic -> R.string.online_music
                         else -> R.string.tab_more
                     }
                 ),

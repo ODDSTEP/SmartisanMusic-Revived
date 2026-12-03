@@ -321,16 +321,32 @@ internal object ApeTranscoder {
             return@runCatching false
         }
 
-        // 96kHz/88.2kHz 高解析 +（码率>1.5Mbps 或 24bit）→ 采信 ALAC 无损。
-        // 普通 AAC m4a 码率通常 <320kbps、位深 16，绝不会命中（误伤面极小）。
-        val highRes = sampleRate >= 88_200 && (bitRate > 1_500_000 || bits >= 24)
+        // [1.4.45] 判据统一走纯函数 suspectAlacBySpec（含高解析 + CD 音质无损两档），便于单测锁死。
+        val suspectAlac = suspectAlacBySpec(sampleRate, bitRate, bits)
         AppLog.i(
             TAG,
             "高解析m4a探测: mime=$effectiveMime sr=$sampleRate br=$bitRate bits=$bits size=$sizeFromStore → " +
-                if (highRes) "采信ALAC需转FLAC" else "非高解析，放行SYSTEM_DIRECT",
+                if (suspectAlac) "采信ALAC需转FLAC" else "非高解析，放行SYSTEM_DIRECT",
         )
-        highRes
+        suspectAlac
     }.getOrDefault(false)
+
+    /**
+     * [1.4.45·CD音质ALAC无声] 纯规格判据（无 Android 依赖，便于单测锁死回归）。
+     *
+     * 背景：Apple Music / QQ音乐无损是 **44.1kHz/16bit ALAC**，码率约 700~1000kbps，
+     * 不满足旧的高解析判据（≥88.2kHz）→ 放行 SYSTEM_DIRECT → 系统 AAC 解码器解不了 ALAC
+     * → 静默无声。真机实证（realme RMX3372）：同库普通 AAC=320kbps、ALAC=886kbps，差距巨大。
+     *
+     * 两档判据（误伤面极小：普通 AAC 44.1kHz 即便 VBR 也几乎不可能 >600kbps）：
+     *  - 高解析：≥88.2kHz 且（码率>1.5Mbps 或 位深≥24）；
+     *  - CD 音质无损：44.1kHz/48kHz 且 码率>600kbps。
+     */
+    internal fun suspectAlacBySpec(sampleRate: Int, bitRate: Int, bits: Int): Boolean {
+        val highRes = sampleRate >= 88_200 && (bitRate > 1_500_000 || bits >= 24)
+        val cdLossless = sampleRate in 44_100..48_000 && bitRate > 600_000
+        return highRes || cdLossless
+    }
 
     /** MediaStore 四列快照（后两列部分 ROM 为 0，仅作补充）。 */
     private data class M4aStoreMeta(
@@ -426,8 +442,8 @@ internal object ApeTranscoder {
         AppLog.d(TAG, "尾部moov探测失败(流不可seek/权限?): ${uri.toString().takeLast(48)} ${it.message}")
     }.getOrNull()
 
-    /** 基于文件头魔数判断。 */
-    private fun ByteArray.needsTranscodeByMagic(size: Int): Boolean {
+    /** 基于文件头魔数判断。internal 供单测用合成 MP4 字节锁死 stsd off-by-4 回归。 */
+    internal fun ByteArray.needsTranscodeByMagic(size: Int): Boolean {
         if (size >= 4 && this.contentEquals(0, APE_MAGIC)) return true
         // DSD：DSF "DSD " / DFF "FRM8"
         if (size >= 4 && get(0) == 'D'.code.toByte() && get(1) == 'S'.code.toByte() &&
@@ -488,14 +504,20 @@ internal object ApeTranscoder {
     private fun ByteArray.mp4NeedsTranscode(size: Int): Boolean {
         val stsd = indexOfAscii("stsd", 0, size)
         if (stsd < 0 || stsd + 16 > size) return false
-        // stsd 布局(相对 box 起点)：size(4)+type(4)+version/flags(4)+entry_count(4)
-        // = +16 处是第一个采样条目；条目 size(4)+format(4) → format 在 +20。
-        val formatOffset = stsd + 20
+        // [1.4.45 off-by-4 根治] indexOfAscii 返回的是 "stsd" 这四个 ASCII 字符的起始下标，
+        // 即 stsd box 的 type 字段（box 起点 +4），不是 box 起点。以 box 起点 B 记：
+        //   B+0..3 size | B+4..7 "stsd" | B+8..11 version/flags | B+12..15 entry_count
+        //   B+16..19 第一个 entry 的 size | B+20..23 第一个 entry 的 format("alac"/"mp4a")
+        // 而 stsd 变量 = B+4，故第一个 entry 的 format 在 stsd+16、size 在 stsd+12。
+        // 旧代码误按 box 起点算成 stsd+20 / stsd+16，整体偏 4 字节 → 头部 moov 的
+        // CD 音质 ALAC 采样条目永远读不到 → 漏判 → SYSTEM_DIRECT → 无声。
+        val formatOffset = stsd + 16
         if (formatOffset + 4 > size) return false
         val format = String(this, formatOffset, 4, Charsets.US_ASCII)
         if (format == "alac") return true
         // 有些文件 stsd 之后还有 avc1 视频轨在前，音频条目靠后——扫描若干候选。
-        var off = stsd + 16
+        // off 指向 entry 的 size 字段（= stsd+12），format 在 off+4。
+        var off = stsd + 12
         val end = minOf(size - 4, stsd + 8192)
         while (off + 8 <= end) {
             val entryFormat = String(this, off + 4, 4, Charsets.US_ASCII)

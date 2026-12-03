@@ -20,6 +20,7 @@ okhttp = "4.12.0"
 gson = "2.11.0"
 zxing = "3.5.3"
 coil = "2.6.0"
+luaj = "3.0.1"
 ksp = "2.3.9"
 jaudiotagger = "3.0.1"
 materialColorUtilities = "0.1.2"
@@ -62,6 +63,11 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+# Lua 脚本运行时（在线音乐插件系统，Lua 5.2 / MIT）
+luaj-jse = { group = "org.luaj", name = "luaj-jse", version.ref = "luaj" }
+# 网络图片加载（在线音乐封面）
+coil = { group = "io.coil-kt", name = "coil", version.ref = "coil" }
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 # 音频标签读写（写回歌手/专辑/封面到文件本身）
 jaudiotagger = { group = "net.jthink", name = "jaudiotagger", version.ref = "jaudiotagger" }
 # 谷歌官方 Material 3 动态取色算法（HCT/CAM16/TonalPalette/SchemeTonalSpot），严格 M3 三色主题用

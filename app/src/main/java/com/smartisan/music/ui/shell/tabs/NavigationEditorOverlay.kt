@@ -2,6 +2,8 @@ package com.smartisan.music.ui.shell.tabs
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
@@ -24,7 +26,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.smartisan.music.R
+import com.smartisan.music.online.OnlineDockTab
 import com.smartisan.music.ui.components.*
 import com.smartisan.music.ui.navigation.*
 import kotlin.math.roundToInt
@@ -37,6 +41,10 @@ internal fun NavigationEditorOverlay(
     onDismissRequest: () -> Unit,
     onCommit: (NavigationLayout) -> Unit,
     modifier: Modifier = Modifier,
+    /** [1.4.47·平台底栏固定项] 可用在线平台 + 勾选草稿，勾选即固定到底栏。 */
+    availableOnlineDocks: List<OnlineDockTab> = emptyList(),
+    draftDockedSourceIds: Set<String> = emptySet(),
+    onDockToggle: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var draft by remember { mutableStateOf(layout) }
     var dragging by remember { mutableStateOf<MusicDestination?>(null) }
@@ -76,6 +84,55 @@ internal fun NavigationEditorOverlay(
                 onDismissRequest,
                 { onCommit(draft) },
             )
+            // [1.4.47·平台底栏固定项] 在线平台勾选区：点选即固定/取消到底栏，数量不限。
+            if (availableOnlineDocks.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(colorResource(R.color.tab_bar_top_background))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    BasicText(
+                        "在线音乐平台（点选固定到底栏）",
+                        style = androidx.compose.ui.text.TextStyle(
+                            color = colorResource(R.color.setting_item_summary_text_color),
+                            fontSize = 12.sp,
+                        ),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        availableOnlineDocks.forEach { dock ->
+                            val checked = dock.sourceId in draftDockedSourceIds
+                            androidx.compose.material3.FilterChip(
+                                selected = checked,
+                                onClick = { onDockToggle(dock.sourceId, !checked) },
+                                label = {
+                                    BasicText(
+                                        dock.label,
+                                        style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                                    )
+                                },
+                                leadingIcon = if (checked) {
+                                    {
+                                        Image(
+                                            painter = rememberSmartisanDrawablePainter(dock.iconRes),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
+                }
+                Spacer(
+                    Modifier.fillMaxWidth()
+                        .height(dimensionResource(R.dimen.nav_divider_height))
+                        .background(colorResource(R.color.nav_list_line))
+                )
+            }
             @Composable
             fun RowScope.item(destination: MusicDestination, overflow: Boolean) {
                 val index = draft.orderedDestinations.indexOf(destination)

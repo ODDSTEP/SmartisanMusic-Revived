@@ -46,6 +46,7 @@
     <string name="edit_song_info_saved">Written to the audio file, refreshing library</string>
     <string name="edit_song_info_failed">Save failed: %1$s</string>
     <string name="edit_song_info_need_permission">Grant write access to modify the audio file</string>
+    <string name="edit_song_info_in_app_only">DFF/DSD cannot be written back to the file; changes apply only within this app and will not modify the original file</string>
     <string name="audio_output">Audio output</string>
     <string name="audio_output_input_sample_rate">Input sample rate</string>
     <string name="audio_output_output_sample_rate">Output sample rate</string>

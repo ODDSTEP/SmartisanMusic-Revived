@@ -46,6 +46,9 @@ internal fun SmartisanBottomTabItem(
     onLongClick: (() -> Unit)? = null,
     inOverflow: Boolean = false,
     enabled: Boolean = true,
+    /** [1.4.47] 在线平台固定项覆盖：非空时用这里的短名/重绘图标，而非 destination 的资源。 */
+    overrideLabel: String? = null,
+    overrideIconRes: Int? = null,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectSmartisanPressedAsState()
@@ -82,7 +85,8 @@ internal fun SmartisanBottomTabItem(
     ) {
         Image(
             rememberSmartisanDrawablePainter(
-                if (inOverflow) destination.overflowIconRes else destination.bottomIconRes,
+                overrideIconRes
+                    ?: if (inOverflow) destination.overflowIconRes else destination.bottomIconRes,
                 enabled = enabled,
                 pressed = pressed,
                 selected = selected,
@@ -97,7 +101,7 @@ internal fun SmartisanBottomTabItem(
         )
         Spacer(Modifier.height(dimensionResource(R.dimen.smartisan_switch_bar_drawablePadding)))
         BasicText(
-            stringResource(destination.labelRes),
+            overrideLabel ?: stringResource(destination.labelRes),
             Modifier.fillMaxWidth().graphicsLayer {
                 scaleX = scale
                 scaleY = scale

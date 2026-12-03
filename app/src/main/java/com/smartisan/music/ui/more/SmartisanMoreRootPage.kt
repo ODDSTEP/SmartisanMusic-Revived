@@ -196,6 +196,20 @@ internal fun SmartisanMoreRootPage(
                         },
                 )
             }
+            // [在线音乐] 在线音乐入口（平台列表/搜索/收藏夹）。
+            item(key = "section_online") {
+                MoreSectionHeader(stringResource(R.string.online_music))
+            }
+            item(key = "online_shortcut") {
+                SmartisanMoreShortcutRow(
+                    iconRes = R.drawable.morepage_playlist_selector,
+                    label = stringResource(R.string.online_music),
+                    value = stringResource(R.string.online_music_summary),
+                    onClick = { onShortcutClick(SettingsSecondaryPage.OnlineMusic) },
+                )
+            }
+            // [1.4.46] "关于/检查更新"已移入设置主页卡片（设置齿轮→关于卡片），
+            // More 页不再放该入口。
         }
     }
 }

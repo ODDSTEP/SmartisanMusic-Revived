@@ -124,7 +124,25 @@ internal object SongTagEditor {
         }.getOrNull()
 
     /**
+     * [1.4.45·DFF编辑保存] jaudiotagger 3.0.1 的 `AudioFile.createDefaultTag()` 只对
+     * FLAC/OGG/OGA/MP4/M4A/M4P/WMA/WAV/RA/RM/AIF/AIFC/AIFF/DSF 提供默认标签工厂，
+     * **DSDIFF(DFF)/裸DSD(DSD)/DST 均不支持**；且 jar 内有 DsfFileWriter 却无 DffFileWriter。
+     * 这些格式一旦文件本身无 ID3 tag，`getTagOrCreateDefault()` 直接抛
+     * `RuntimeException("Unable to create default tag for this file format")`（真机日志实证）。
+     * 故这些格式只能走应用内 [TagOverrideStore] 覆盖层保存，绝不碰文件本体。
+     */
+    private val InAppOnlyExtensions = setOf("dff", "dsd", "dst")
+
+    /** 该容器是否只能应用内保存标签（无法写回文件本体）。 */
+    fun needsInAppOnly(fileName: String?): Boolean {
+        val ext = fileName?.substringAfterLast('.', "")?.lowercase() ?: return false
+        return ext in InAppOnlyExtensions
+    }
+
+    /**
      * 把标签写回文件。字段传 null / 空白表示清空该字段；[artworkBytes] 非空表示替换封面。
+     * [1.4.45·DFF编辑保存]：DFF/DSD/DST 容器跳过文件写入（jaudiotagger 不支持），
+     * 仅返回成功，由上层 [TagOverrideStore] 覆盖层负责应用内显示。
      */
     fun write(
         path: String,
@@ -136,6 +154,10 @@ internal object SongTagEditor {
         runCatching {
             val file = File(path)
             require(file.exists()) { "file missing: $path" }
+            if (needsInAppOnly(file.name)) {
+                AppLog.i("Tags", "in-app-only容器跳过文件写入: ${file.name}")
+                return@runCatching
+            }
             val audioFile = AudioFileIO.read(file)
             val tag =
                 audioFile.tag

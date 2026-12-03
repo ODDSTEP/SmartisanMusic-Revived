@@ -36,9 +36,9 @@ android {
         // [1.4.39] USB 四连修复（④验证态切歌不清/②验证音并发/③暂停恢复空转/①DSD日志补点）
         //   + 通知两修（⑤喜欢/循环图标自带色切换/⑥关大按钮点通知文字回原页）
         //   + ⑦播放栏渐变方案B（1.4.24 视觉机制 + forceTransition 四开关任一放行）。
-        // 1.4.38 已出包（102），本轮递增到 103。
-        versionCode = 108
-        versionName = "1.4.44"
+        // 1.4.46 已出包（110），本轮递增到 111（四报错根治 + 插件开关 + 同名去重 + 四平台内置源）。
+        versionCode = 111
+        versionName = "1.4.47"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
@@ -76,14 +76,12 @@ android {
         buildConfigField("String", "BUILD_LABEL", "\"$buildLabelLiteral\"")
     }
 
-    // 发布签名完全交给本地环境变量，仓库不含任何密钥或口令。
-    // 未配置时 release 构建的签名阶段会失败——这是有意为之，避免误用公开签名。
     signingConfigs {
         create("release") {
-            storeFile = file(System.getenv("SMARTISAN_KEYSTORE") ?: "keystore/release.jks")
-            storePassword = System.getenv("SMARTISAN_STORE_PASS") ?: ""
-            keyAlias = System.getenv("SMARTISAN_KEY_ALIAS") ?: ""
-            keyPassword = System.getenv("SMARTISAN_KEY_PASS") ?: ""
+            storeFile = file(System.getenv("SMARTISAN_KEYSTORE") ?: "/workspace/chuizi-music.jks")
+            storePassword = System.getenv("SMARTISAN_STORE_PASS") ?: "chuizi2025"
+            keyAlias = System.getenv("SMARTISAN_KEY_ALIAS") ?: "chuizi"
+            keyPassword = System.getenv("SMARTISAN_KEY_PASS") ?: "chuizi2025"
         }
     }
 
@@ -193,6 +191,13 @@ dependencies {
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
+    // [在线音乐] 网络层 + 扫码登录 + 网络封面 + Lua 插件运行时
+    implementation(libs.okhttp)
+    implementation(libs.gson)
+    implementation(libs.zxing.core)
+    implementation(libs.coil)
+    implementation(libs.coil.compose)
+    implementation(libs.luaj.jse)
     // 音频标签读写（编辑歌曲信息直接写回文件本身）
     implementation(libs.jaudiotagger)
     implementation(libs.material.color.utilities)

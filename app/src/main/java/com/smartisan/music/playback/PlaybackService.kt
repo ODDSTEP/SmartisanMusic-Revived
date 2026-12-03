@@ -328,6 +328,14 @@ class PlaybackService : MediaLibraryService() {
 
     private var heartbeatJob: Job? = null
 
+    // [1.4.45·后台擅切进度根治] 记住每首歌「最后一次真实上报的有效进度」。
+    // 1003 stuck 时 Media3 的 currentPosition 会退化成 TIME_UNSET(-1000000000) 或 0，
+    // rebuildOutput 旧代码 `takeIf{it>0}?:0` 据此判 0 → seekTo(index,0) 从头播，
+    // 就是「后台卡到最后自己改变进度重新播」的真凶（日志 12 次 stuck recover 6 次 pos=0）。
+    // 心跳每秒 record 一次（只记 >0）；rebuild 时当前位置无效就用同曲最后有效值保底。
+    @Volatile private var lastGoodPosMs = 0L
+    @Volatile private var lastGoodPosMediaId: String? = null
+
     /* ---------------- [R164/R188] 唱盘爆豆音：调度下沉到服务层 ---------------- */
 
     private var popcornController: VinylPopcornSoundController? = null
@@ -386,6 +394,16 @@ class PlaybackService : MediaLibraryService() {
         val pl = player ?: return
         val usb = runCatching { UsbExclusiveSinkRef.current?.heartbeat() }.getOrNull() ?: "route=SHARED"
         val item = runCatching { pl.currentMediaItem }.getOrNull()
+        // [1.4.45] 持续记录本曲最后有效进度，供 1003 stuck rebuild 保底（见字段注释）。
+        // 只记 >0 的有效值；切曲立即换 key 并归零，避免把上一首进度套到新曲。
+        val hbPos = runCatching { pl.currentPosition }.getOrDefault(-1L)
+        val hbMediaId = item?.mediaId
+        if (hbMediaId != lastGoodPosMediaId) {
+            lastGoodPosMediaId = hbMediaId
+            lastGoodPosMs = if (hbPos > 0L) hbPos else 0L
+        } else if (hbPos > 0L) {
+            lastGoodPosMs = hbPos
+        }
         val st = when (pl.playbackState) {
             Player.STATE_IDLE -> "IDLE"
             Player.STATE_BUFFERING -> "BUFFERING"
@@ -463,7 +481,25 @@ class PlaybackService : MediaLibraryService() {
                     if (forceUnfreeze) {
                         sinkReportFrozenPosMs = -1L
                         sinkReportFrozenCount = 0
-                        runCatching { target.seekTo(curPos) }
+                        // [1.4.45·后台擅切进度根治] curPos≤0（TIME_UNSET/0，上报故障时的
+                        // 典型退化值）绝不 seekTo：日志 13:28:44 posMs=0 强制 seekTo(0)
+                        // 会把曲目打回开头。此时有效进度取心跳保底值；有值才 seek，
+                        // 无值就只重置上报、不动播放位置（等 sink 自己恢复上报）。
+                        val rescuePos =
+                            if (curPos > 0L) curPos
+                            else {
+                                val mid2 = runCatching { target.currentMediaItem?.mediaId }.getOrNull()
+                                if (mid2 == lastGoodPosMediaId) lastGoodPosMs else 0L
+                            }
+                        if (rescuePos > 0L) {
+                            runCatching { target.seekTo(rescuePos) }
+                        } else {
+                            AppLog.w(
+                                "Player",
+                                "看门狗 SINK_REPORT_FAULT 跳过 seekTo：curPos=$curPos 且无有效进度保底，" +
+                                    "只重置上报状态，不从头播",
+                            )
+                        }
                     }
                     armBufferingWatchdog(target)   // 继续观察，等真实进度恢复或真的停摆
                     return@Runnable
@@ -517,7 +553,18 @@ class PlaybackService : MediaLibraryService() {
                 // 1.4.4 恢复 seekTo；恢复 G-01/G-02 后 worker 正常消费 ring，
                 // seekTo 触发的 flush 不再是死循环放大器。
                 AppLog.w("Player", "1.4.4(G-06) buffering 看门狗：缓冲超时未恢复，强制重新定位解卡 exclusive=$usbExclusiveActive")
-                runCatching { target.seekTo(target.currentPosition) }
+                // [1.4.45] 与 stuck recover 同源：currentPosition 退化（<=0）时不 seekTo(0)，
+                // 用同曲最后有效进度保底；连保底都没有就不动位置，避免后台缓冲自愈把歌打回开头。
+                val g06Pos = runCatching { target.currentPosition }.getOrDefault(-1L)
+                val g06Mid = runCatching { target.currentMediaItem?.mediaId }.getOrNull()
+                val g06Rescue =
+                    if (g06Pos > 0L) g06Pos
+                    else if (g06Mid == lastGoodPosMediaId) lastGoodPosMs else 0L
+                if (g06Rescue > 0L) {
+                    runCatching { target.seekTo(g06Rescue) }
+                } else {
+                    AppLog.w("Player", "G-06 缓冲自愈跳过 seekTo：currentPosition=$g06Pos 且无有效进度保底，不从头播")
+                }
             }
         }
         bufferingWatchdog = task
@@ -2089,7 +2136,23 @@ class PlaybackService : MediaLibraryService() {
         }
         val playbackPlayer = player ?: return
         val index = playbackPlayer.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
-        val position = playbackPlayer.currentPosition.takeIf { it > 0 } ?: 0L
+        val currentMid = runCatching { playbackPlayer.currentMediaItem?.mediaId }.getOrNull()
+        val rawPosition = playbackPlayer.currentPosition
+        // [1.4.45·后台擅切进度根治] stuck 时 currentPosition 会退化成 TIME_UNSET 或 0，
+        // 旧代码据 0 直接 seekTo(index,0) → 从头播（日志 12 次 stuck recover 6 次 pos=0）。
+        // 现在：无效位置用「本曲心跳记录到的最后有效进度」保底后仍照常 seekTo——
+        // 必须 seekTo 才能恢复曲目索引（stop()+prepare() 后不 seek 会退回第 0 首，更糟），
+        // 关键是传入的 position 取保底值而非被误判的 0。只有连保底都没有（刚开播就 stuck）
+        // 才是真的 0，那一刻本来就在开头，seekTo(index,0) 无害。
+        val fallbackPos = if (currentMid == lastGoodPosMediaId) lastGoodPosMs else 0L
+        val position = if (rawPosition > 0L) rawPosition else fallbackPos
+        if (reason == "stuck recover" && rawPosition <= 0L && fallbackPos > 0L) {
+            AppLog.w(
+                "Usb",
+                "stuck recover 位置保底：currentPosition=$rawPosition 无效，" +
+                    "改用最后有效进度 fallback=$fallbackPos 恢复，避免从头播",
+            )
+        }
         // [1.4.5·清单 2·G-16] 重建「前」捕获真实播放意图，后续全程只用这一个值，
         // 不再在 stop()/prepare() 之后重新读 playWhenReady（1.4.4 就是在这里读到 false，
         // 日志 "output rebuilt (permission granted) playing=false 已把 App 播放意图(false)
@@ -2107,6 +2170,8 @@ class PlaybackService : MediaLibraryService() {
             if (gen != rebuildGeneration) return@launch
             runCatching {
                 playbackPlayer.prepare()
+                // [1.4.45] 照常 seekTo 恢复曲目索引（不 seek 会退回第 0 首）；
+                // position 已在上方用心跳保底值替换了被误判的 0，不再从头播。
                 if (index > 0 || position > 0) playbackPlayer.seekTo(index, position)
                 playbackPlayer.playWhenReady = wasPlaying
                 if (wasPlaying) playbackPlayer.play()

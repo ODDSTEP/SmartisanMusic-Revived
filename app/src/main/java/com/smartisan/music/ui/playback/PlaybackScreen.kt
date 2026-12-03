@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
@@ -971,47 +972,13 @@ fun PlaybackScreen(
                     onCollapse = onCollapse,
                 )
             }
-            // 1.2.27：DFF/APE 首次播放要先把整首转成可拖动的 FLAC（约 6~10 秒），
-            // 这里明说「正在转换 xx%」，避免用户以为点了没反应。
+            // 1.2.27：DFF/APE 首次播放要先把整首转成可拖动的 FLAC（约 6~10 秒）。
+            // [1.4.45·图1 布局] 「正在转换 xx%」「正在缓冲」两段状态文字原本是 Column 的
+            // 条件子项、位于进度条**上方**：出现时占一行高度，把进度条与整个唱盘一起往下推，
+            // 隐藏时又弹回——用户截图反馈进度条被顶得上下跳动。现在两段统一移到进度条
+            // **下方**的固定高度占位 Box 里（见 PlaybackTimeSeekBar 之后），出现/隐藏都
+            // 不改变任何元素的位置。这里只保留状态读取，不再直接绘制文字。
             val transcodeProgress by TranscodeProgressBus.state.collectAsStateWithLifecycle()
-            transcodeProgress?.let { progress ->
-                androidx.compose.foundation.text.BasicText(
-                    text = stringResource(R.string.playback_converting, progress.percent),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    style =
-                        androidx.compose.ui.text.TextStyle(
-                            fontSize =
-                                com.smartisan.music.ui.components.smartisanTextSize(
-                                    R.dimen.text_size_small
-                                ),
-                            color =
-                                androidx.compose.ui.res.colorResource(R.color.list_item_second_line),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        ),
-                    maxLines = 1,
-                )
-            }
-            // [R155/R181·2026-11-26] 缓冲提示。
-            // 旧实现只有转码进度，缓冲期界面什么都不显示：唱盘照样转（isPlaybackActive 把
-            // BUFFERING 也算"活跃"），用户无法区分"在播"与"卡在缓冲"——实机反馈原话
-            // "点播放键之后又是一直在缓冲个没完"，但界面上没有任何提示。
-            if (state.isBuffering && state.playWhenReady) {
-                androidx.compose.foundation.text.BasicText(
-                    text = stringResource(R.string.playback_buffering),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    style =
-                        androidx.compose.ui.text.TextStyle(
-                            fontSize =
-                                com.smartisan.music.ui.components.smartisanTextSize(
-                                    R.dimen.text_size_small
-                                ),
-                            color =
-                                androidx.compose.ui.res.colorResource(R.color.list_item_second_line),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        ),
-                    maxLines = 1,
-                )
-            }
             PlaybackTimeSeekBar(
                 durationMs = durationMs,
                 currentPositionMs = displayPositionMs,
@@ -1058,6 +1025,39 @@ fun PlaybackScreen(
                     }
                 },
             )
+            // [1.4.45·图1 布局] 状态文字移到进度条下方、固定高度占位：
+            // 无论「正在转换/正在缓冲」出现还是隐藏，这个 Box 都占同样的高度，
+            // 进度条及唱盘的位置恒定不跳动。优先级：转码进度 > 缓冲提示。
+            Box(
+                modifier = Modifier.fillMaxWidth().height(PlaybackStatusTextSlotHeight),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val statusText: String? =
+                    when {
+                        transcodeProgress != null ->
+                            stringResource(R.string.playback_converting, transcodeProgress!!.percent)
+                        state.isBuffering && state.playWhenReady ->
+                            stringResource(R.string.playback_buffering)
+                        else -> null
+                    }
+                if (statusText != null) {
+                    androidx.compose.foundation.text.BasicText(
+                        text = statusText,
+                        modifier = Modifier.fillMaxWidth(),
+                        style =
+                            androidx.compose.ui.text.TextStyle(
+                                fontSize =
+                                    com.smartisan.music.ui.components.smartisanTextSize(
+                                        R.dimen.text_size_small
+                                    ),
+                                color =
+                                    androidx.compose.ui.res.colorResource(R.color.list_item_second_line),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            ),
+                        maxLines = 1,
+                    )
+                }
+            }
             Box(
                 modifier =
                     Modifier.fillMaxWidth()

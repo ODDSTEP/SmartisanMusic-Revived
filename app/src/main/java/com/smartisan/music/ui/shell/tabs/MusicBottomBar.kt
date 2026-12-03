@@ -1,6 +1,7 @@
 package com.smartisan.music.ui.shell.tabs
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -10,7 +11,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.dp
 import com.smartisan.music.R
+import com.smartisan.music.online.OnlineDockTab
 import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
 import com.smartisan.music.ui.components.smartisanPainterBackground
 import com.smartisan.music.ui.navigation.MusicDestination
@@ -25,6 +28,10 @@ internal fun MusicBottomBar(
     onEditRequested: () -> Unit,
     modifier: Modifier = Modifier,
     topChromeVisible: Boolean = true,
+    /** [1.4.47] 在线平台固定项（跟本地项同构）。空=保持原有均分布局。 */
+    onlineDocks: List<OnlineDockTab> = emptyList(),
+    activeOnlineSourceId: String? = null,
+    onOnlineDockSelected: (String) -> Unit = {},
 ) {
     // 底栏由两层构成：外层纯色一直延伸到导航栏底部（含手势条区域），
     // 内容区固定高度并复刻原背景图的纵向渐变。这样无论系统导航栏多高，
@@ -35,7 +42,7 @@ internal fun MusicBottomBar(
             .background(monetSurface(R.color.bottom_bar_surface, 0.12f))
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        Row(
+        BoxWithConstraints(
             Modifier.fillMaxWidth()
                 .height(dimensionResource(R.dimen.smartisan_tabswitch_tabbar_height))
                 .background(
@@ -47,16 +54,44 @@ internal fun MusicBottomBar(
                     )
                 )
         ) {
-            destinations.forEach { destination ->
-                SmartisanBottomTabItem(
-                    destination,
-                    destination == currentDestination,
-                    onClick = {
-                        if (destination != currentDestination) onDestinationSelected(destination)
-                    },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    onLongClick = onEditRequested,
-                )
+            val total = destinations.size + onlineDocks.size
+            // 无在线项时按本地项均分（保持原样）；有在线项时每项至少 56dp，
+            // 超过可横向滚动，数量不限（用户拍板「多弄几个没关系」）。
+            val itemWidth =
+                if (onlineDocks.isEmpty()) {
+                    maxWidth / total.coerceAtLeast(1)
+                } else {
+                    maxOf(56.dp, maxWidth / total.coerceAtLeast(1))
+                }
+            val scrollable = onlineDocks.isNotEmpty()
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (scrollable) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier)
+            ) {
+                destinations.forEach { destination ->
+                    SmartisanBottomTabItem(
+                        destination,
+                        activeOnlineSourceId == null && destination == currentDestination,
+                        onClick = {
+                            if (destination != currentDestination || activeOnlineSourceId != null) {
+                                onDestinationSelected(destination)
+                            }
+                        },
+                        modifier = Modifier.width(itemWidth).fillMaxHeight(),
+                        onLongClick = onEditRequested,
+                    )
+                }
+                onlineDocks.forEach { dock ->
+                    SmartisanBottomTabItem(
+                        destination = MusicDestination.More, // 仅占位：图标/短名由 override 提供
+                        selected = activeOnlineSourceId == dock.sourceId,
+                        onClick = { if (activeOnlineSourceId != dock.sourceId) onOnlineDockSelected(dock.sourceId) },
+                        modifier = Modifier.width(itemWidth).fillMaxHeight(),
+                        onLongClick = onEditRequested,
+                        overrideLabel = dock.label,
+                        overrideIconRes = dock.iconRes,
+                    )
+                }
             }
         }
         if (topChromeVisible) {

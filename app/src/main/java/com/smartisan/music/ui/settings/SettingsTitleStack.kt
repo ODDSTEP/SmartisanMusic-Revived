@@ -50,6 +50,8 @@ internal fun SettingsTitleStack(
                             SettingsSecondaryPage.Memory -> R.string.memory
                             SettingsSecondaryPage.Engine -> R.string.playback_engine
                             SettingsSecondaryPage.AppIcon -> R.string.app_icon
+                            SettingsSecondaryPage.About -> R.string.update_about_group
+                            SettingsSecondaryPage.OnlineMusic -> R.string.online_music
                         }
                     ),
                     navigationIcon =

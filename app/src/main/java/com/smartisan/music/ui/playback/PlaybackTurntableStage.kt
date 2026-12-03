@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
@@ -139,6 +140,12 @@ internal fun PlaybackVisualStage(
                         .size(actionButtonSize),
                 onClick = onMoreClick,
             )
+            // [1.4.45·图2 布局] 常亮键与 more 键严格轴对称、同构：
+            // 旧实现给常亮键加了 scaleIn(0.92)/scaleOut，切换歌词页时会缩放，视觉上
+            // 与左上裸 more 键大小不一；且 size 写在内层按钮、对齐链外层没有 size，
+            // 结构与 more 键不同。现在只保留 fadeIn/fadeOut，并把 .size(actionButtonSize)
+            // 与 padding/align 放在同一条 modifier 链上，和 more 键完全镜像——
+            // 两者边框同为 actionButtonSize、到唱盘中线距离相同，切换时不再缩放。
             AnimatedVisibility(
                 visible = isLyricsPage,
                 enter =
@@ -149,16 +156,7 @@ internal fun PlaybackVisualStage(
                                 delayMillis = PlaybackLyricsActionEnterDelayMillis,
                                 easing = PlaybackControlEasing,
                             )
-                    ) +
-                        scaleIn(
-                            initialScale = 0.92f,
-                            animationSpec =
-                                tween(
-                                    durationMillis = PlaybackVisualPageEnterDurationMillis,
-                                    delayMillis = PlaybackLyricsActionEnterDelayMillis,
-                                    easing = PlaybackControlEasing,
-                                ),
-                        ),
+                    ),
                 exit =
                     fadeOut(
                         animationSpec =
@@ -166,19 +164,12 @@ internal fun PlaybackVisualStage(
                                 durationMillis = PlaybackVisualPageExitDurationMillis,
                                 easing = PlaybackControlEasing,
                             )
-                    ) +
-                        scaleOut(
-                            targetScale = 0.92f,
-                            animationSpec =
-                                tween(
-                                    durationMillis = PlaybackVisualPageExitDurationMillis,
-                                    easing = PlaybackControlEasing,
-                                ),
-                        ),
+                    ),
                 modifier =
                     Modifier.align(Alignment.TopEnd)
                         .zIndex(2f)
-                        .padding(end = moreButtonMargin, top = moreButtonTopMargin),
+                        .padding(end = moreButtonMargin, top = moreButtonTopMargin)
+                        .size(actionButtonSize),
             ) {
                 val screenSwitchNormalRes =
                     if (keepLyricsScreenAwake) {
@@ -196,7 +187,7 @@ internal fun PlaybackVisualStage(
                     normalRes = screenSwitchNormalRes,
                     pressedRes = screenSwitchPressedRes,
                     contentDescription = stringResource(R.string.always_on),
-                    modifier = Modifier.size(actionButtonSize),
+                    modifier = Modifier.fillMaxSize(),
                     onClick = onKeepLyricsScreenAwakeToggle,
                 )
             }

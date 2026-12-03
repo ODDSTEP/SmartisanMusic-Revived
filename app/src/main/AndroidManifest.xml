@@ -4,6 +4,11 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- [在线音乐/GitHub更新] 网络访问：在线平台 API、封面、APK 下载。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- [GitHub更新] Android 8+ 应用内安装 APK 所需权限。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- USB 独占直出绕开了系统 AudioTrack，原本由它持有的 PARTIAL_WAKE_LOCK 不会生效，
          必须由独占通道自己持有，否则后台/灭屏时 CPU 与 USB 总线休眠 → 等时传输饿死 → 爆音。
          详见 UsbExclusiveAudioSink 的 acquireWakeLock/releaseWakeLock。 -->
@@ -39,6 +44,7 @@
         android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Music">
         <activity
             android:name=".MainActivity"
@@ -141,6 +147,17 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/diagnostics_file_paths" />
+        </provider>
+
+        <!-- [GitHub更新] 应用内安装 APK 的临时 URI 授权。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update_fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
         </provider>
     </application>
 

@@ -97,6 +97,9 @@ internal val PlaybackVolumeStepButtonSize = 40.dp
 internal val PlaybackVolumeHorizontalPadding = 51.299988.dp
 internal val PlaybackVolumeThumbOffset = 5.dp
 internal val PlaybackActionButtonSize = 31.dp
+// [1.4.45·图1 布局] 进度条下方「正在转换/正在缓冲」状态文字的固定占位高度。
+// 文字是 text_size_small 单行，16dp 足够容纳；固定高度使文字出现/隐藏都不推动进度条。
+internal val PlaybackStatusTextSlotHeight = 16.dp
 internal val PlaybackMinimumTouchTargetSize = 48.dp
 internal val PlaybackControlEntranceOffset = 186.dp
 internal val PlaybackControlButtonsTopPadding = 6.dp

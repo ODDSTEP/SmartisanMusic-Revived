@@ -619,7 +619,12 @@ object UsbDac {
                     Thread.currentThread().interrupt()
                 }
             }
-            AppLog.i(TAG, "uac open req ${rate}Hz ${channels}ch hi=$preferHigh targetBits=$targetBits")
+            // [1.4.46·智能缓冲] 按档位 + 建会话瞬间前后台状态解析缓冲毫秒，传到 native ring。
+            val bufferMs = UsbBufferProfile.resolveBufferMs(
+                ctx.applicationContext,
+                com.smartisan.music.MusicApplication.isForeground,
+            )
+            AppLog.i(TAG, "uac open req ${rate}Hz ${channels}ch hi=$preferHigh targetBits=$targetBits bufferMs=$bufferMs")
             val mgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager
                 ?: return rememberFailure(OpenFailure.NO_USB_SERVICE, "无 UsbManager")
             val dev = findDac(mgr)
@@ -681,7 +686,7 @@ object UsbDac {
                 }
                 var lastAttempt: Attempt? = null
                 for ((index, cand) in candidates.withIndex()) {
-                    val attempt = attemptOpen(conn, dev, parsed, cand, rate, kernSpeed)
+                    val attempt = attemptOpen(conn, dev, parsed, cand, rate, kernSpeed, bufferMs)
                     val session = attempt.session
                     if (session != null) {
                         active = session
@@ -774,6 +779,7 @@ object UsbDac {
         cand: Candidate,
         rate: Int,
         kernSpeed: Int,
+        bufferMs: Int = UsbBufferProfile.MS_BALANCED,
     ): Attempt {
         val chosen = cand.alt
         val asIface = findIface(dev, chosen.num, chosen.alt)
@@ -869,7 +875,7 @@ object UsbDac {
             val npkts = ((4.0 / packetMs).toInt()).coerceIn(1, MAX_PKTS)
             handle = nativeOpen(
                 conn.fileDescriptor, chosen.epOut, spp, rate,
-                chosen.channels, cand.bytesPerSample, npkts, chosen.epMax, fbEp, fbBytes,
+                chosen.channels, cand.bytesPerSample, npkts, chosen.epMax, fbEp, fbBytes, bufferMs,
             )
             if (handle == 0L) {
                 return Attempt(null, OpenFailure.NATIVE_OPEN_FAILED, "nativeOpen 返回 0（URB 提交被拒）")
@@ -1725,6 +1731,7 @@ object UsbDac {
         fd: Int, ep: Int, samplesPerPacket: Double, rate: Int,
         channels: Int, bytesPerSample: Int, packetsPerUrb: Int,
         maxPacketBytes: Int, fbEp: Int, fbBytes: Int,
+        bufferMs: Int = UsbBufferProfile.MS_BALANCED,
     ): Long
 
     /** USBDEVFS_GET_SPEED：返回内核速度枚举（或 Mbps），不支持时 0 */

@@ -8,6 +8,9 @@
 
 ## 近期版本
 
+- **1.4.47**（versionCode 111）：在线音乐四报错根治（B站搜索 -400 签名失效族主动刷新重试 + `web_location`、网易扫码 HTML/WAF 拦截友好提示、酷狗扫码返回值非法容错、同名两个哔哩哔哩按平台归一去重原生源优先）；插件管理 UI（设置页逐个开关+卸载，默认开可关）；**四平台内置源开箱即用**（酷狗/YouTube Music/Spotify/Apple Music 的 Lua 源码随包内置到 assets，启动即释放注册，不依赖外部市场与手动安装）。配套公开源仓库 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。
+- **1.4.46**（versionCode 110）：USB 独占切后台卡顿/变音根治（校准限幅 ±3% + stall 冷却 2.5s + worker 实时调度 SCHED_FIFO/RR/nice -20）；缓冲四档（低延迟/均衡/抗抖/智能自适应）。
+- **1.4.45**（versionCode 109）：数字音量延迟根治、拖进度清零与后台擅切进度、滋滋噪音缓解、播放栏渐变细节、唱盘按钮轴对称。
 - **1.4.44**（versionCode 108）：M4A/ALAC 静默无声根治（探测入口毒列 query 抛异常早退 → 毒列拆分 + MediaMetadataRetriever 优先 + 删早退门控 + 无条件诊断日志）；方案A 后台 DSD 卡顿根治（stream 引擎冷格式改离线落盘 FLAC，移除实时 ffmpeg pipe）；编辑 DSD 歌曲信息保存；长歌名滚动；硬件音量验证自动暂停；调音量即时响应；切引擎播放失败 1004 根治（独立 LoadControl/Allocator）。
 - **1.4.43**（versionCode 107）：DSD 降 44.1kHz 去噪（88.2kHz UAC 反馈端点失稳根治）；测试音去噪；7c 验证后缓冲一次解卡；切引擎重弹 USB 授权并重建独占；专辑名回填；渐变过渡小三角可见；渐变边界带柔和加宽；ALAC 高解析探测重做。
 - **1.4.42**：DSD 低通 22050Hz；ALAC 高解析探测；渐变收窄；智能过渡 gapless 优先；三角改正；元数据回填；硬件音量三修；切引擎独占；应用图标。

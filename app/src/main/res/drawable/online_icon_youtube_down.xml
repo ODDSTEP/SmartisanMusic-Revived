@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 在线平台图标·youtube·选中（底栏同款红 #F4455D） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="2.7" android:scaleY="2.7" android:translateX="13.5" android:translateY="13.5">
+        <path android:fillColor="@android:color/transparent" android:strokeColor="#F4455D" android:strokeWidth="2.4"
+            android:pathData="M20,5 A15,15 0 1 1 20,35 A15,15 0 1 1 20,5 Z" />
+        <path android:fillColor="#F4455D" android:pathData="M17,12 L28,20 L17,28 Z" />
+    </group>
+</vector>

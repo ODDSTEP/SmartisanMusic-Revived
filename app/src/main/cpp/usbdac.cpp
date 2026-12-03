@@ -11,6 +11,7 @@
 #include <time.h>
 #include <math.h>
 #include <stdio.h>
+#include <sched.h>
 #include <android/log.h>
 
 #define LOG_TAG "ChuiziUsb"
@@ -145,6 +146,13 @@ struct Sink {
     /* 传输卡死后的稳定期：这段时间内不允许校准，
      * 否则会把"3.5 秒只送出 0.24 秒音频"当成设备太慢，把包长放大好几倍。 */
     int stallSkip;
+    /* [1.4.46] 校准冷却：切后台/切 App 会让 URB 完成间隔塌缩（iv ratio 0.03~0.18），
+     * worker 恢复后连续两个窗口会读到被污染的 ratio（0.78/1.27），旧代码据此把 spp
+     * 单次拉 ±26%（每包采样数直接决定音高）→ 用户听到"变音"。这里在检测到 stall 后
+     * 设一个冷却截止时间，冷却期内一律不做校准，让 URB 节奏先恢复稳定。 */
+    int64_t calCooldownUntilUs;
+    /* [1.4.46] 上次校准时刻：用于限制两次校准的最小间隔，防止短时间反复调 spp。 */
+    int64_t lastCalAtUs;
     int forbidSuspendOk;     // USBDEVFS_FORBID_SUSPEND 是否被内核接受
     int64_t urbAudioUs;      // 单个 URB 的音频时长（µs），用于判定完成间隔异常
     char calLog[8][112];
@@ -279,17 +287,15 @@ static int fill_urb(Sink *s, int idx) {
             u->number_of_packets = k;
             break;
         }
-        int got = 0;
-        if (!s->paused && s->used > 0) {
-            got = (int) ring_read(s, p + total, (size_t) bytes);
-        }
-        /* 软件音量在输出端逐包应用：已缓冲的旧样本也能即时反映最新音量，
-         * 环形缓冲再长也不产生调节延迟；满档(g==1)时 apply_gain 直接返回。 */
-        if (got > 0) {
-            /* [1.4.12·S03] 增益平滑（gain ramp）：音量档位跳变时若直接把新增益乘到样本上，
-             * 波形会在包边界出现阶跃 → DAC 上听到"咔哒/怪声"。这里让实际增益逐包逼近
-             * 目标值（每包最多移动 S03_GAIN_STEP），几个包内完成、听觉上仍是"即时"，
-             * 但消除了阶跃。满档与目标一致时不产生任何额外运算，bit-perfect 不变。 */
+        /* [1.4.45·数字音量延迟根治] 增益 ramp 从 `if(got>0)` 内移出，与「本包是否有样本」
+         * 解耦。旧实现把 ramp 写在 if(got>0) 块里，独占 underrun/ring 抽空（s->used==0）
+         * 时整块被跳过 → s->gain 永远不向 targetGain 逼近 → 用户按音量键只改了
+         * targetGain(Kotlin 侧 immediate 立即写)，实际增益卡在旧值，等 ring 重新有数据
+         * 才逐包慢慢追 → 表现为「音量调节与响应之间有明显延迟」（原生 UAC 独占双路
+         * 正式版 DIGITAL 模式，日志 hwVer=DETECTED hwAct=0 纯软件增益，最易复现）。
+         * ramp 本身是纯数值逼近、不碰样本，放在锁内每个 ISO 包推进即可：无论 ring 空满，
+         * 增益都在 2~3 个包内追上目标，样本到达时直接以最新增益送出，无滞后。 */
+        {
             float cur = s->gain;
             float tgt = s->targetGain;
             if (cur != tgt) {
@@ -302,6 +308,16 @@ static int fill_urb(Sink *s, int idx) {
                 if ((tgt - cur) * gap <= 0.f) cur = tgt;
                 s->gain = cur;
             }
+        }
+        int got = 0;
+        if (!s->paused && s->used > 0) {
+            got = (int) ring_read(s, p + total, (size_t) bytes);
+        }
+        /* 软件音量在输出端逐包应用：已缓冲的旧样本也能即时反映最新音量，
+         * 环形缓冲再长也不产生调节延迟；满档(g==1)时 apply_gain 直接返回。
+         * [1.4.12·S03] 增益平滑（gain ramp）见上方：档位跳变时实际增益逐包逼近目标，
+         * 消除包边界阶跃（咔哒/怪声），几个包内完成、听觉上仍"即时"，满档零运算。 */
+        if (got > 0) {
             apply_gain(s, p + total, got, s->gain);
         }
         if (got < bytes) {
@@ -353,14 +369,21 @@ static int fill_urb(Sink *s, int idx) {
 static void apply_calibration(Sink *s, double ratio, const char *why) {
     if (s->calPasses >= 6 || ratio <= 0.02 || ratio > 50.0) return;
     if (s->fbValid) return;   // 有反馈端点时以反馈为准，别用吞吐量瞎猜
+    /* [1.4.46·变音根治] 校准冷却期：stall（切后台/切 App 冻结 worker）刚发生后，
+     * 接下来两个窗口读到的是被污染的间隔，绝不能拿来改 spp。 */
+    int64_t nowCal = nowUs();
+    if (nowCal < s->calCooldownUntilUs) return;
+    /* [1.4.46·变音根治] 两次校准最小间隔 2s：避免连续窗口来回震荡把音高反复拉扯。 */
+    if (s->lastCalAtUs > 0 && nowCal - s->lastCalAtUs < 2000000LL) return;
     double ns = s->spp / pow(ratio, 0.92);
-    if (ratio < 1.0) {
-        double cap = s->spp * 1.5;
-        if (ns > cap) ns = cap;
-    } else {
-        double floor = s->spp / 6.0;
-        if (ns < floor) ns = floor;
-    }
+    /* [1.4.46·变音根治] 单步限幅 ±3%：spp 直接决定播放速率/音高，
+     * 旧上限 1.5x/6x 会让一次误判产生 +26% 的突变（实测 logcat 5.51->6.97），
+     * 听感就是"变音"。真正的大倍率偏差（HS/FS 判错 8 倍）由 submit 拒包路径
+     * (EMSGSIZE/EOVERFLOW) 兜底钳回 spp0，不靠这里的大步长。 */
+    double loStep = s->spp * 0.97;
+    double hiStep = s->spp * 1.03;
+    if (ns > hiStep) ns = hiStep;
+    if (ns < loStep) ns = loStep;
     double capSamples = (double) max_samples_per_packet(s);
     double hi = s->spp0 * 8.0;
     if (hi > capSamples) hi = capSamples;
@@ -376,6 +399,7 @@ static void apply_calibration(Sink *s, double ratio, const char *why) {
     s->frac = 0;
     s->calPasses++;
     s->calibrated = 1;
+    s->lastCalAtUs = nowCal;  // [1.4.46] 记录校准时刻，限制最小间隔
     // 修正后两个窗口都重新统计
     s->winStartUs = 0;
     s->ivWinStartUs = 0;
@@ -392,6 +416,9 @@ static void apply_calibration(Sink *s, double ratio, const char *why) {
  */
 static void trim_to_nominal(Sink *s) {
     if (s->spp0 <= 0 || s->fbValid) return;
+    /* [1.4.46·变音根治] stall 恢复期同样禁止 trim：此时 spp 可能是被污染的，
+     * trim 会把错误值一点点固化成"正常值"，切后台回来音高就回不去了。 */
+    if (nowUs() < s->calCooldownUntilUs) return;
     double rel = s->spp / s->spp0;
     if (rel < 0.7 || rel > 1.4) return;              // 差太远：说明理论值本身不适用
     double diff = s->spp0 - s->spp;
@@ -508,10 +535,36 @@ static int drain_inflight(Sink *s) {
 
 static void *worker(void *arg) {
     Sink *s = (Sink *) arg;
-    /* 送 URB 的线程比解码线程更该实时：设不上就设不上，不影响功能 */
-    if (setpriority(PRIO_PROCESS, 0, -16) != 0) {
-        LOGI("setpriority(audio) failed: %s", strerror(errno));
+    /* [1.4.46·后台卡顿根治] 送 URB 线程的抗冻结三件套。
+     * 日志实证：切后台/切 App 时 worker 被 OEM 冻结，URB 完成间隔塌到 iv=0.03~0.18，
+     * 即使 2 秒 ring 是满的，DAC 也会断粮（under 143->367）产生"卡顿/变音"。
+     * ① SCHED_FIFO 实时调度：普通 App 没 CAP_SYS_NICE 会失败，失败就静默降级；
+     * ② nice -20：尽力抢到更多 CPU 时间片（比原来的 -16 更激进）；
+     * ③ SCHED_RR 兜底：FIFO 失败再试轮转，至少不让同优先级线程饿死。
+     * 注意：这三步都"尽力而为"，OEM 后台冻结仍可能生效——如实记录日志，不假装根治。 */
+    struct sched_param sp;
+    memset(&sp, 0, sizeof(sp));
+    sp.sched_priority = sched_get_priority_min(SCHED_FIFO) + 1;
+    int schedOk = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    if (schedOk == 0) {
+        LOGI("worker SCHED_FIFO prio=%d ok (anti-freeze)", sp.sched_priority);
+    } else {
+        struct sched_param rp;
+        memset(&rp, 0, sizeof(rp));
+        rp.sched_priority = sched_get_priority_min(SCHED_RR) + 1;
+        if (pthread_setschedparam(pthread_self(), SCHED_RR, &rp) == 0) {
+            LOGI("worker SCHED_RR prio=%d ok (anti-freeze fallback)", rp.sched_priority);
+        } else {
+            /* 实时调度都没权限：退到 nice -20，比旧的 -16 更狠一点。 */
+            if (setpriority(PRIO_PROCESS, 0, -20) != 0) {
+                LOGI("worker nice -20 failed: %s (OEM freeze may still apply)", strerror(errno));
+            } else {
+                LOGI("worker nice -20 ok (no RT privilege, best effort)");
+            }
+        }
     }
+    /* 也把 nice 压到 -20（实时调度下 nice 无效，但降级路径已设置，重复无害）。 */
+    setpriority(PRIO_PROCESS, 0, -20);
     for (int i = 0; i < MAX_URBS; i++) {
         if (submit_urb(s, i) < 0) break;
     }
@@ -692,6 +745,9 @@ static void *worker(void *arg) {
                             if (ratio < 0.4) {
                                 /* 卡死窗口：丢掉，并让接下来两个窗口进入稳定期 */
                                 s->stallSkip = 2;
+                                /* [1.4.46] stall 后 2.5s 禁校准：覆盖恢复期的坏窗口，
+                                 * 否则紧接着的 0.78/1.27 会被当成真实速率漂移改 spp。 */
+                                s->calCooldownUntilUs = now + 2500000LL;
                                 s->ivBadDir = 0;
                                 s->ivBadCount = 0;
                                 s->tpBadDir = 0;
@@ -755,6 +811,7 @@ static void *worker(void *arg) {
                             (s->ivRatio > 0.01 && s->ivRatio < 0.4);
                         if (stalled) {
                             s->stallSkip = 2;
+                            s->calCooldownUntilUs = now + 2500000LL;  // [1.4.46] 同上，禁校准冷却
                             s->tpBadDir = 0;
                             s->tpBadCount = 0;
                             LOGI("stall window: tp ratio=%.2f bad=%d iv=%.2f",
@@ -863,7 +920,7 @@ Java_com_smartisan_music_playback_UsbDac_nativeOpen(JNIEnv *env, jobject thiz,
                                               jint fd, jint ep, jdouble samplesPerPacket,
                                               jint rate, jint channels, jint bytesPerSample,
                                               jint packetsPerUrb, jint maxPacketBytes,
-                                              jint fbEp, jint fbBytes) {
+                                              jint fbEp, jint fbBytes, jint bufferMs) {
     if (fd < 0 || ep <= 0 || rate <= 0 || channels <= 0 || bytesPerSample <= 0 ||
         samplesPerPacket <= 0 || packetsPerUrb <= 0) return 0;
 
@@ -890,12 +947,13 @@ Java_com_smartisan_music_playback_UsbDac_nativeOpen(JNIEnv *env, jobject thiz,
     pthread_cond_init(&s->cv, NULL);
 
     double bytesPerMs = (rate / 1000.0) * s->frameBytes;
-    // 2000ms：USB 独占绕开系统 AudioTrack，没有任何系统层缓冲兜底。
-    // 冷启动解码/JIT、后台节流、UAC 会话建立初期的校准都会让生产者短暂喂不进数据，
-    // 缓冲太小会立刻把环形缓冲抽干→欠载（静音包）→ 用户听到"断断续续的噪声"。
-    // 给足 2s 余量吸收这些抖动；代价是可闻延迟略增，对音乐播放完全可接受。
-    // （早期 600ms 在独占通道下太紧，是"点确定后/切后台就出怪声"的直接诱因之一）
-    size_t cap = (size_t) (bytesPerMs * 2000.0);
+    /* [1.4.46·智能缓冲] bufferMs 由 Kotlin 侧按用户档位传入（低延迟 800 / 均衡 2000 /
+     * 抗抖 4000 / 智能自适应）。钳制到 [400, 6000]ms 防非法值把 cap 撑爆或抽干。
+     * USB 独占绕开系统 AudioTrack，没有系统层缓冲兜底——小缓冲换低延迟但更易欠载，
+     * 大缓冲抗后台节流但延迟略增，档位交给用户按场景选。 */
+    if (bufferMs < 400) bufferMs = 400;
+    if (bufferMs > 6000) bufferMs = 6000;
+    size_t cap = (size_t) (bytesPerMs * (double) bufferMs);
     size_t urbBytes = (size_t) MAX_PKTS * (size_t) s->maxPacketBytes;
     s->urbBytes = (int) urbBytes;
     if (cap < urbBytes * 10) cap = urbBytes * 10;
@@ -959,9 +1017,9 @@ Java_com_smartisan_music_playback_UsbDac_nativeOpen(JNIEnv *env, jobject thiz,
     } else {
         s->forbidSuspendOk = 1;
     }
-    LOGI("open fd=%d ep=0x%02x rate=%d ch=%d bps=%d spp=%.4f npkts=%d maxpkt=%d fb=0x%02x/%d cap=%zu",
+    LOGI("open fd=%d ep=0x%02x rate=%d ch=%d bps=%d spp=%.4f npkts=%d maxpkt=%d fb=0x%02x/%d bufferMs=%d cap=%zu",
          fd, ep, rate, channels, bytesPerSample, samplesPerPacket, s->npkts,
-         s->maxPacketBytes, s->fbEp, s->fbBytes, cap);
+         s->maxPacketBytes, s->fbEp, s->fbBytes, bufferMs, cap);
     return (jlong) (intptr_t) s;
 }
 

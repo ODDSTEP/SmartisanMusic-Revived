@@ -75,6 +75,8 @@ class MusicApplication : Application() {
         com.smartisan.music.data.settings.StatusBarStyleStore.initialize(this)
         // 1.4.11 · S16 记忆式首页开关（默认开）+ 滚动位置存储初始化，冷启动首帧同步载入。
         com.smartisan.music.data.settings.SongListMemoryStore.initialize(this)
+        // [在线更新] 载入"跳过此版本"偏好（检查在 More 页进入时静默触发，不打扰冷启动）。
+        com.smartisan.music.updater.UpdateStore.initialize(this)
         AppLog.sessionStart(this)
         // 1.4.0：写引擎会话头 + 启动自检（各版解码前端 / ffmpeg / 系统解码器能力）
         com.smartisan.music.diagnostics.DecodeDiagnostics.sessionHeader(this)
@@ -109,6 +111,12 @@ class MusicApplication : Application() {
         appScope.launch {
             runCatching { FormatCache.load(this@MusicApplication) }
                 .onFailure { AppLog.w("App", "FormatCache load failed: ${it.message}") }
+        }
+        // [1.4.47·平台底栏固定项] 后台注册在线源：底栏要在启动后就显示已装平台，
+        // 不能等进在线音乐页才注册。失败静默，不阻塞启动。
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.smartisan.music.online.SourceBootstrap.ensureRegistered(this@MusicApplication) }
+                .onFailure { AppLog.w("App", "online source bootstrap failed: ${it.message}") }
         }
         AppLog.i("App", "application started")
     }

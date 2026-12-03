@@ -185,6 +185,10 @@ internal fun TrackInfoOverlay(
     val displayed = if (visible) item else retained
     val context = LocalContext.current
     var showEdit by remember { mutableStateOf(false) }
+    // [1.4.45·编辑DSD弹窗串行] 面板关闭时强制收起编辑子层：
+    // 否则 showEdit 保持 true，下一次打开别的歌曲信息面板时编辑层会带着上一首的
+    // remember 输入态直接显示（用户看到"填的还是上一首"）。
+    LaunchedEffect(visible) { if (!visible) showEdit = false }
     // 文件名（带后缀）：优先 MediaItem extras（DFF/DSF 等补录行），否则按 mediaId 查 MediaStore
     var fileName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(displayed?.mediaId) {
@@ -197,16 +201,21 @@ internal fun TrackInfoOverlay(
                 ?: com.smartisan.music.data.tags.SongTagEditor.resolveFileName(appContext, mediaId)
         }
     }
-    TrackInfoEditOverlay(
-        visible = visible && showEdit,
-        item = displayed,
-        onDismiss = { showEdit = false },
-        onSaved = { saved ->
-            showEdit = false
-            onDismissRequest()
-            onSaved(saved)
-        },
-    )
+    // [1.4.45·编辑DSD弹窗串行] key(mediaId) 保证换歌时编辑子层整体重建：
+    // 内部 title/artist/album/resolvedPath/currentArtwork 等 remember 状态随组合销毁重置，
+    // 不会再出现"点第二首却填着上一首"的残留。
+    androidx.compose.runtime.key(displayed?.mediaId ?: "none") {
+        TrackInfoEditOverlay(
+            visible = visible && showEdit,
+            item = displayed,
+            onDismiss = { showEdit = false },
+            onSaved = { saved ->
+                showEdit = false
+                onDismissRequest()
+                onSaved(saved)
+            },
+        )
+    }
     SmartisanAnimatedSheet(
         if (visible) !showEdit else false,
         onDismissRequest,
@@ -472,8 +481,17 @@ private fun TrackInfoEditOverlay(
     // 打开时载入文件里的现有标签与封面
     LaunchedEffect(visible, track?.mediaId) {
         if (!visible) return@LaunchedEffect
+        // [1.4.45·编辑DSD弹窗串行] 每次打开都从干净状态开始，杜绝上一首残留。
         hintText = null
+        hintIsError = false
         newArtwork = null
+        currentArtwork = null
+        resolvedPath = null
+        resolvedUri = null
+        pendingSaveAfterGrant = false
+        title = ""
+        artist = ""
+        album = ""
         val mediaId = track?.mediaId ?: return@LaunchedEffect
         val loaded =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -494,6 +512,17 @@ private fun TrackInfoEditOverlay(
         title = tags?.title ?: track.mediaMetadata.title?.toString().orEmpty()
         artist = tags?.artist ?: track.mediaMetadata.artist?.toString().orEmpty()
         album = tags?.album ?: track.mediaMetadata.albumTitle?.toString().orEmpty()
+        // [1.4.45·DFF编辑保存] DFF/DSD/DST 容器无法写回文件本体（jaudiotagger 不支持），
+        // 打开弹层即明确告知：保存仅在本应用内生效，不修改原文件。
+        if (resolvedPath?.let {
+                com.smartisan.music.data.tags.SongTagEditor.needsInAppOnly(
+                    it.substringAfterLast('/', it),
+                )
+            } == true
+        ) {
+            hintIsError = false
+            hintText = context.getString(R.string.edit_song_info_in_app_only)
+        }
         currentArtwork =
             loaded?.third?.second?.let { bytes ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

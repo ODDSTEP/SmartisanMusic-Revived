@@ -163,6 +163,18 @@ internal fun SettingsPage(
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                SettingsSecondaryPage.About ->
+                    com.smartisan.music.updater.UpdateSettingsPage(
+                        active = active,
+                        onClose = { onSecondaryPageChange(null) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                SettingsSecondaryPage.OnlineMusic ->
+                    com.smartisan.music.online.ui.OnlineMusicPage(
+                        active = active,
+                        onClose = { onSecondaryPageChange(null) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
             }
         },
     )
@@ -187,4 +199,6 @@ internal enum class SettingsSecondaryPage {
     Memory,
     Engine,
     AppIcon,
+    About, // [在线更新] 检查更新 / 关于（More 页入口）
+    OnlineMusic, // [在线音乐] 平台列表/搜索/歌单（More 页入口）
 }

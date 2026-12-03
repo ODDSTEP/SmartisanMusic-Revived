@@ -378,6 +378,41 @@ internal fun SettingsRootPage(
                     } else null,
                 summary = usbSummary,
             )
+            // [1.4.46·智能缓冲] USB 独占环形缓冲档位：低延迟/均衡/抗抖/智能自适应。
+            // DIRECT 引擎无 UAC 会话，选了不生效，summary 里直接说明；选档只写存储，下次建会话生效。
+            var bufferModeState by remember {
+                mutableIntStateOf(com.smartisan.music.playback.UsbBufferProfile.mode(context))
+            }
+            var showBufferProfile by remember { mutableStateOf(false) }
+            SettingsChoiceRow(
+                R.string.usb_buffer_profile,
+                value =
+                    stringResource(
+                        when (bufferModeState) {
+                            com.smartisan.music.playback.UsbBufferProfile.MODE_LOW_LATENCY ->
+                                R.string.usb_buffer_profile_low
+                            com.smartisan.music.playback.UsbBufferProfile.MODE_STABILITY ->
+                                R.string.usb_buffer_profile_stability
+                            com.smartisan.music.playback.UsbBufferProfile.MODE_SMART ->
+                                R.string.usb_buffer_profile_smart
+                            else -> R.string.usb_buffer_profile_balanced
+                        }
+                    ),
+                summary = if (directEngine) stringResource(R.string.usb_exclusive_direct_unavailable) else null,
+                shape = RowShape.Middle,
+                onClick = { showBufferProfile = true },
+            )
+            if (showBufferProfile) {
+                UsbBufferProfileDialog(
+                    current = bufferModeState,
+                    onSelect = {
+                        com.smartisan.music.playback.UsbBufferProfile.setMode(context, it)
+                        bufferModeState = it
+                        showBufferProfile = false
+                    },
+                    onDismiss = { showBufferProfile = false },
+                )
+            }
             // [v20·零损失] bit-perfect 开关：依赖 USB 独占（DIRECT 引擎或独占关时置灰说明）。
             // 禁用态用短标签（长说明放行下，避免被 maxLines=1 截成半句）。
             SettingsSwitchDialogRow(
@@ -903,6 +938,19 @@ internal fun SettingsRootPage(
                 )
             }
         }
+        // [1.4.47·账号集中管理] 在线音乐账号（登录/退出）从平台页移入设置页统一区。
+        SettingsSection(R.string.online_music) {
+            com.smartisan.music.online.ui.OnlineAccountsSection()
+        }
+        // [1.4.47·插件管理] 已装插件的启用/停用/卸载：默认开可关，用户只用原生源时可全关。
+        SettingsSection(R.string.online_plugin_manage) {
+            com.smartisan.music.online.ui.OnlinePluginManageSection()
+        }
+        // [1.4.46·关于移入设置] 原"更多→关于"二级页改为设置主页内的卡片标题，
+        // 卡内以选项形式直接放当前版本/检查更新/GitHub，点击即检查或跳仓库。
+        SettingsSection(R.string.update_about_group) {
+            com.smartisan.music.updater.AboutSectionRows()
+        }
         SettingsGap()
     }
 }
@@ -915,6 +963,14 @@ internal fun NavigationSettingsPage(
     onTabPinnedChange: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // [1.4.47·在线平台固定项] 直接读全局源注册表 + 固定项存储，开关即写回，
+    // 不在导航编辑器里做 chips——用户要的是跟本地项同款「导航栏固定项」卡片开关。
+    val dockContext = androidx.compose.ui.platform.LocalContext.current
+    val dockScope = rememberCoroutineScope()
+    val dockStore = remember(dockContext) { com.smartisan.music.online.OnlineDockStore(dockContext) }
+    val dockedIds by dockStore.dockedSourceIds.collectAsState(initial = com.smartisan.music.online.OnlineDockStore.DefaultDocked.toList())
+    val onlineSources by com.smartisan.music.online.SourceRegistry.sources.collectAsState(initial = emptyList())
+
     SettingsScaffold(active, stringResource(R.string.bottom_tab_visibility), onClose, modifier) {
         // 1.3.7：二级页左上小标题已去掉（与顶部大标题重复），只保留内容行。
         SettingsGap()
@@ -941,6 +997,28 @@ internal fun NavigationSettingsPage(
                 enabled = false,
                 lockedSummary = stringResource(R.string.bottom_tab_more_locked),
             )
+        }
+        // [1.4.47] 在线音乐平台固定项：与本地项同款卡片开关，名称=平台名。
+        if (onlineSources.isNotEmpty()) {
+            SettingsGap()
+            Column(Modifier.fillMaxWidth()) {
+                onlineSources.forEachIndexed { index, source ->
+                    val checked = source.sourceId in dockedIds
+                    SettingsSwitchRow(
+                        R.string.online_music,
+                        checked,
+                        if (index == 0) RowShape.Top else if (index == onlineSources.lastIndex) RowShape.Bottom else RowShape.Middle,
+                        { on ->
+                            dockScope.launch {
+                                val next = dockedIds.toMutableSet()
+                                if (on) next.add(source.sourceId) else next.remove(source.sourceId)
+                                dockStore.setDocked(next)
+                            }
+                        },
+                        titleText = com.smartisan.music.online.platformShortLabel(source.sourceId, source.displayName),
+                    )
+                }
+            }
         }
         SettingsGap()
     }
@@ -1955,6 +2033,8 @@ private fun SettingsSwitchRow(
     enabled: Boolean = true,
     lockedSummary: String? = null,
     summary: String? = null,
+    /** [1.4.47] 动态标题（在线平台名），非空时优先于 stringResource(title)。 */
+    titleText: String? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val switchState = rememberSmartisanSwitchState(checked, enabled, onChange)
@@ -1973,6 +2053,7 @@ private fun SettingsSwitchRow(
             onValueChange = { switchState.toggle() },
         ),
         titleAlpha = if (enabled || lockedSummary != null) 1f else 0.55f,
+        titleText = titleText,
     ) {
         if (lockedSummary != null)
             BasicText(
@@ -2209,6 +2290,62 @@ private fun UsbVolumeVerifyDialog(
  * [v22·音量] USB 独占音量模式选择弹窗：自动 / 数字音量 / DAC 硬件音量。
  * 每个选项带一句"它到底改了什么、对 bit-perfect 有没有影响"，避免用户只知道名字。
  */
+@Composable
+private fun UsbBufferProfileDialog(
+    current: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .monetContentBackground(colorResource(R.color.surface_card))
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+        ) {
+            BasicText(
+                stringResource(R.string.usb_buffer_profile),
+                style = settingsTextStyle().copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
+            )
+            Spacer(Modifier.height(6.dp))
+            VolumeModeOption(
+                R.string.usb_buffer_profile_low,
+                R.string.usb_buffer_profile_low_desc,
+                current == com.smartisan.music.playback.UsbBufferProfile.MODE_LOW_LATENCY,
+            ) { onSelect(com.smartisan.music.playback.UsbBufferProfile.MODE_LOW_LATENCY) }
+            VolumeModeOption(
+                R.string.usb_buffer_profile_balanced,
+                R.string.usb_buffer_profile_balanced_desc,
+                current == com.smartisan.music.playback.UsbBufferProfile.MODE_BALANCED,
+            ) { onSelect(com.smartisan.music.playback.UsbBufferProfile.MODE_BALANCED) }
+            VolumeModeOption(
+                R.string.usb_buffer_profile_stability,
+                R.string.usb_buffer_profile_stability_desc,
+                current == com.smartisan.music.playback.UsbBufferProfile.MODE_STABILITY,
+            ) { onSelect(com.smartisan.music.playback.UsbBufferProfile.MODE_STABILITY) }
+            VolumeModeOption(
+                R.string.usb_buffer_profile_smart,
+                R.string.usb_buffer_profile_smart_desc,
+                current == com.smartisan.music.playback.UsbBufferProfile.MODE_SMART,
+            ) { onSelect(com.smartisan.music.playback.UsbBufferProfile.MODE_SMART) }
+            Spacer(Modifier.height(14.dp))
+            BasicText(
+                stringResource(R.string.settings_desc_dialog_button),
+                Modifier
+                    .align(Alignment.End)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = TextStyle(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = themedAccent(colorResource(R.color.btn_text_color_red)),
+                ),
+            )
+        }
+    }
+}
+
 @Composable
 private fun UsbVolumeModeDialog(
     current: com.smartisan.music.playback.UsbVolumeMode,

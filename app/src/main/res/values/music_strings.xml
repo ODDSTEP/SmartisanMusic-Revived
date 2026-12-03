@@ -46,6 +46,7 @@
     <string name="edit_song_info_saved">已写入歌曲文件，正在刷新媒体库</string>
     <string name="edit_song_info_failed">保存失败：%1$s</string>
     <string name="edit_song_info_need_permission">需要授权写入才能修改歌曲文件</string>
+    <string name="edit_song_info_in_app_only">DFF/DSD 格式无法写回文件本身，修改仅在本应用内生效，不会改动原文件</string>
     <string name="audio_output">音频输出</string>
     <string name="audio_output_input_sample_rate">输入采样率</string>
     <string name="audio_output_output_sample_rate">输出采样率</string>

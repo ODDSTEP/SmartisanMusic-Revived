@@ -122,6 +122,10 @@ import com.smartisan.music.ui.shell.playback.toExternalAudioMediaItem
 import com.smartisan.music.ui.shell.tabs.MusicBottomBar
 import com.smartisan.music.ui.shell.tabs.MusicTabContent
 import com.smartisan.music.ui.shell.tabs.NavigationEditorOverlay
+import com.smartisan.music.online.OnlineDockStore
+import com.smartisan.music.online.OnlineDockTab
+import com.smartisan.music.online.SourceRegistry
+import com.smartisan.music.online.onlineDockTabOf
 import com.smartisan.music.ui.shell.titlebar.MainTitleBar
 import com.smartisan.music.ui.shell.titlebar.TitleBarShadow
 import com.smartisan.music.ui.shell.titlebar.TitleBarTransition
@@ -215,6 +219,16 @@ private fun MusicAppShellContent(
         remember(context.applicationContext) {
             NavigationSettingsStore(context.applicationContext)
         }
+    // [1.4.47·平台底栏固定项] 用户勾选固定的在线平台 + 全局已注册源 → 底栏在线项。
+    val onlineDockStore =
+        remember(context.applicationContext) { OnlineDockStore(context.applicationContext) }
+    val dockedSourceIds by onlineDockStore.dockedSourceIds.collectAsState(initial = OnlineDockStore.DefaultDocked.toList())
+    val registeredSources by SourceRegistry.sources.collectAsState(initial = emptyList())
+    val onlineDockTabs =
+        remember(dockedSourceIds, registeredSources) {
+            dockedSourceIds.mapNotNull { id -> registeredSources.firstOrNull { it.sourceId == id } }
+                .map(::onlineDockTabOf)
+        }
     val themeSettingsStore =
         remember(context.applicationContext) {
             ThemeSettingsStore(context.applicationContext)
@@ -248,10 +262,14 @@ private fun MusicAppShellContent(
     var searchQuery by remember { mutableStateOf("") }
     var searchDrilldownTarget by remember { mutableStateOf<SearchDrilldownTarget?>(null) }
     var currentDestination by remember { mutableStateOf(MusicDestination.Playlist) }
+    // [1.4.47·平台底栏固定项] 当前激活的在线平台（非空时主内容区显示该平台列表页）。
+    var activeOnlineDockSourceId by remember { mutableStateOf<String?>(null) }
     var presentedFromMore by remember { mutableStateOf(false) }
     var playlistAddModeActive by remember { mutableStateOf(false) }
     var moreSettingsPageActive by remember { mutableStateOf(false) }
     var navigationEditorVisible by remember { mutableStateOf(false) }
+    // [1.4.47·平台底栏固定项] 导航编辑器内在线平台的勾选草稿。
+    var draftDockedSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var navigationLayoutInitialized by remember { mutableStateOf(false) }
     var navigationStateRestored by remember { mutableStateOf(false) }
 
@@ -798,6 +816,12 @@ private fun MusicAppShellContent(
         backFromAlbumDetail()
     }
 
+    // [1.4.47·平台底栏固定项] 平台页列表层返回：清除激活态回到上一个本地页。
+    // 收藏夹详情层有子 BackHandler（后注册、优先级更高）先消费，不会误退整个平台页。
+    BackHandler(enabled = activeOnlineDockSourceId != null) {
+        activeOnlineDockSourceId = null
+    }
+
     BackHandler(enabled = currentDestination == MusicDestination.Songs && songsEditMode) {
         exitSongsEditMode()
     }
@@ -946,7 +970,16 @@ private fun MusicAppShellContent(
                                 bottom = if (hideBottomChrome) 0.dp else realTabContentBottomMargin
                             )
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    // [1.4.47·平台底栏固定项] 点击在线平台底栏项后，主内容区整体切换为
+                    // 该平台的列表页（歌曲页同构 UI）；返回/切本地项由外层状态清除。
+                    val dockSource = activeOnlineDockSourceId?.let(SourceRegistry::get)
+                    if (dockSource != null) {
+                        com.smartisan.music.online.ui.OnlinePlatformPage(
+                            source = dockSource,
+                            onBack = { activeOnlineDockSourceId = null },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else Column(modifier = Modifier.fillMaxSize()) {
                         val titleBarContent:
                             @Composable
                             (String?, ArtistTarget?, Modifier) -> Unit =
@@ -1298,15 +1331,25 @@ private fun MusicAppShellContent(
                         },
                     destinations = bottomDestinations,
                     onDestinationSelected = { destination ->
+                        activeOnlineDockSourceId = null
                         presentedFromMore = false
                         currentDestination = destination
                     },
                     onEditRequested = {
                         if (!playlistAddModeActive) {
+                            draftDockedSourceIds = dockedSourceIds.toSet()
                             navigationEditorVisible = true
                         }
                     },
                     topChromeVisible = !playbackBarComposed,
+                    // [1.4.47·平台底栏固定项]
+                    onlineDocks = onlineDockTabs,
+                    activeOnlineSourceId = activeOnlineDockSourceId,
+                    onOnlineDockSelected = { sourceId ->
+                        activeOnlineDockSourceId = sourceId
+                        presentedFromMore = false
+                        moreSettingsPageActive = false
+                    },
                 )
             }
         }
@@ -1677,9 +1720,25 @@ private fun MusicAppShellContent(
                 navigationEditorVisible = false
                 scope.launch {
                     navigationSettingsStore.commitLayout(layout)
+                    onlineDockStore.setDocked(draftDockedSourceIds)
+                    // 若取消固定了当前激活的平台，退回本地页
+                    if (activeOnlineDockSourceId != null &&
+                        activeOnlineDockSourceId !in draftDockedSourceIds
+                    ) {
+                        activeOnlineDockSourceId = null
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize().zIndex(5f),
+            availableOnlineDocks = registeredSources.map(::onlineDockTabOf),
+            draftDockedSourceIds = draftDockedSourceIds,
+            onDockToggle = { sourceId, checked ->
+                draftDockedSourceIds = if (checked) {
+                    draftDockedSourceIds + sourceId
+                } else {
+                    draftDockedSourceIds - sourceId
+                }
+            },
         )
         // —— 浮层栈最末尾：选择操作菜单 + 歌曲信息 ——
         // 组合顺序最后 = BackHandler 最后注册 = 返回键最高优先级（先关菜单再退页面）
