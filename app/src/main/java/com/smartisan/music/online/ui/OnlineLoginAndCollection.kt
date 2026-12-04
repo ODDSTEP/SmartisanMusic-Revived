@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,9 +37,11 @@ import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.smartisan.music.R
+import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.online.*
 import com.smartisan.music.online.OnlineSource.Capability
 import com.smartisan.music.playback.LocalPlaybackController
+import com.smartisan.music.ui.library.cardTextureMonet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -92,29 +93,49 @@ internal fun LoginSheet(
 
     LaunchedEffect(mode, source.sourceId) {
         if (mode != "qr") return@LaunchedEffect
+        // [V158·日志可观测] 用户点扫码→qrKey→渲染→轮询→结果，全程结构化打点，
+        // 字段 grep `State{ op=扫码` 即可串起现场；key 只记长度不记明文（凭据隔离）。
+        val opTag = "OnlineQr"
+        AppLog.state(opTag, "扫码登录发起", "LoginSheet", mapOf("src" to source.sourceId))
         message = "正在获取二维码…"
         when (val r = source.qrKey()) {
             is OnlineResult.Success -> {
                 qrKey = r.data.key
+                AppLog.state(opTag, "二维码key获取成功", "LoginSheet", mapOf(
+                    "src" to source.sourceId, "keyLen" to r.data.key.length,
+                    "contentLen" to r.data.qrContent.length,
+                ))
                 val content = r.data.qrContent.ifEmpty { r.data.qrUrl }
                 val bmp = generateQr(content)
                 qrBitmap = bmp
+                AppLog.state(opTag, "二维码渲染", "LoginSheet", mapOf(
+                    "src" to source.sourceId, "result" to if (bmp == null) "失败" else "成功",
+                ))
                 if (bmp == null) {
                     // [V153·二维码空白修复] 内容为空/编码失败时给出明确引导，不再留白框。
                     message = "二维码生成失败，请用 Cookie 登录或稍后重试"
                     return@LaunchedEffect
                 }
                 message = "请用 ${source.displayName} App 扫码"
-                // 轮询
+                // 轮询：Pending 每 5 次打一次心跳（避免每 2 秒刷屏），状态跃迁必打。
+                var polls = 0
+                var lastState = ""
                 while (true) {
                     delay(2000)
+                    polls++
                     when (val check = source.qrCheck(qrKey)) {
                         is OnlineResult.Success -> when (val c = check.data) {
                             is QrCheckResult.Success -> {
+                                AppLog.state(opTag, "扫码登录成功", "LoginSheet", mapOf(
+                                    "src" to source.sourceId, "polls" to polls,
+                                ))
                                 onLoggedIn(c.state)
                                 return@LaunchedEffect
                             }
                             is QrCheckResult.Expired -> {
+                                AppLog.state(opTag, "二维码过期刷新", "LoginSheet", mapOf(
+                                    "src" to source.sourceId, "polls" to polls,
+                                ))
                                 message = "二维码已过期，请重新获取"
                                 when (val again = source.qrKey()) {
                                     is OnlineResult.Success -> {
@@ -122,41 +143,82 @@ internal fun LoginSheet(
                                         val againContent = again.data.qrContent.ifEmpty { again.data.qrUrl }
                                         val againBmp = generateQr(againContent)
                                         qrBitmap = againBmp
+                                        polls = 0
                                         if (againBmp == null) message = "二维码生成失败，请用 Cookie 登录"
                                     }
-                                    is OnlineResult.Error -> message = "刷新二维码失败：${again.reason}"
+                                    is OnlineResult.Error -> {
+                                        AppLog.state(opTag, "二维码刷新失败", "LoginSheet", mapOf(
+                                            "src" to source.sourceId, "reason" to again.reason,
+                                        ))
+                                        message = "刷新二维码失败：${again.reason}"
+                                    }
                                 }
                             }
-                            else -> Unit // Pending
+                            else -> {
+                                if (lastState != "Pending" || polls % 5 == 0) {
+                                    AppLog.state(opTag, "扫码等待", "LoginSheet", mapOf(
+                                        "src" to source.sourceId, "polls" to polls,
+                                    ))
+                                }
+                                lastState = "Pending"
+                            }
                         }
-                        is OnlineResult.Error -> Unit
+                        is OnlineResult.Error -> {
+                            if (lastState != "Error") {
+                                AppLog.state(opTag, "扫码轮询出错", "LoginSheet", mapOf(
+                                    "src" to source.sourceId, "polls" to polls, "reason" to check.reason,
+                                ))
+                            }
+                            lastState = "Error"
+                        }
                     }
                 }
             }
-            is OnlineResult.Error -> message = "二维码获取失败：${r.reason}"
+            is OnlineResult.Error -> {
+                AppLog.state(opTag, "二维码获取失败", "LoginSheet", mapOf(
+                    "src" to source.sourceId, "reason" to r.reason,
+                ))
+                message = "二维码获取失败：${r.reason}"
+            }
         }
     }
 
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    // [V156·弹窗App风格+解决遮挡] ModalBottomSheet 改 Independent Dialog(SmartisanModal)，
+    // 顺带根治登录浮层被小播放栏盖住；Button 改 App 现成 SmartisanDialogButton。
+    com.smartisan.music.ui.components.SmartisanModal(
+        onDismiss = onDismiss,
+        modifier = Modifier.fillMaxWidth(),
+        bottom = true,
+    ) {
+        com.smartisan.music.ui.components.SmartisanMenuTitleBar(
+            title = "登录 ${source.displayName}",
+            onDismiss = onDismiss,
+        )
         Column(
-            Modifier.fillMaxWidth().padding(20.dp),
+            Modifier.fillMaxWidth()
+                .cardTextureMonet(R.drawable.menu_dialog_background)
+                .padding(horizontal = dimensionResource(R.dimen.menu_dialog_horizontal_distance))
+                .padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            androidx.compose.foundation.text.BasicText(
-                "登录 ${source.displayName}",
-                style = TextStyle(
-                    color = colorResource(R.color.setting_item_text_colorlist),
-                    fontSize = 18.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = true),
-                ),
-            )
-            Spacer(Modifier.height(16.dp))
             if (Capability.LOGIN_QR in source.capabilities &&
                 Capability.LOGIN_COOKIE in source.capabilities
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { mode = "qr" }, enabled = mode != "qr") { BasicText("扫码登录") }
-                    Button(onClick = { mode = "cookie" }, enabled = mode != "cookie") { BasicText("Cookie 登录") }
+                    com.smartisan.music.ui.components.SmartisanDialogButton(
+                        "扫码登录",
+                        { mode = "qr" },
+                        Modifier.weight(1f),
+                        enabled = mode != "qr",
+                        backgroundRes = R.drawable.btn_text_color_selector,
+                    )
+                    com.smartisan.music.ui.components.SmartisanDialogButton(
+                        "Cookie 登录",
+                        { mode = "cookie" },
+                        Modifier.weight(1f),
+                        enabled = mode != "cookie",
+                        backgroundRes = R.drawable.btn_text_color_selector,
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -179,7 +241,7 @@ internal fun LoginSheet(
                         fontSize = 14.sp,
                     ),
                     decorationBox = { inner ->
-                        Surface(shape = RoundedCornerShape(4.dp)) {
+                        androidx.compose.material3.Surface(shape = RoundedCornerShape(4.dp)) {
                             Box(Modifier.padding(8.dp)) {
                                 inner()
                                 if (cookieText.isEmpty()) {
@@ -196,8 +258,9 @@ internal fun LoginSheet(
                     },
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
+                com.smartisan.music.ui.components.SmartisanDialogButton(
+                    "登录",
+                    {
                         scope.launch {
                             message = "登录中…"
                             when (val r = source.loginCookie(cookieText.trim())) {
@@ -206,8 +269,8 @@ internal fun LoginSheet(
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { BasicText("登录") }
+                    Modifier.fillMaxWidth(),
+                )
             }
             if (message.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
@@ -307,8 +370,9 @@ internal fun CollectionPage(
                         vertical = 8.dp,
                     ),
                 ) {
-                    Button(
-                        onClick = {
+                    com.smartisan.music.ui.components.SmartisanDialogButton(
+                        "播放全部（${tracks.size} 首 · ${playMode.label}）",
+                        {
                             if (source != null && tracks.isNotEmpty()) {
                                 scope.launch {
                                     message = when (val r = playTracks(tracks, source, context, controller, mode = playMode)) {
@@ -318,8 +382,8 @@ internal fun CollectionPage(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { BasicText("播放全部（${tracks.size} 首 · ${playMode.label}）") }
+                        Modifier.fillMaxWidth(),
+                    )
                 }
             }
             // [1.4.46·播放模式] 顺序/随机/单曲/循环 四选一 chips
@@ -329,10 +393,10 @@ internal fun CollectionPage(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     com.smartisan.music.online.OnlinePlaybackBridge.PlayMode.entries.forEach { mode ->
-                        androidx.compose.material3.FilterChip(
+                        OnlineChoiceChip(
+                            label = mode.label,
                             selected = mode == playMode,
                             onClick = { playMode = mode },
-                            label = { BasicText(mode.label, style = TextStyle(fontSize = 12.sp)) },
                         )
                     }
                 }
@@ -381,10 +445,10 @@ internal fun CollectionPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(siblings) { _, col ->
-                    androidx.compose.material3.FilterChip(
+                    OnlineChoiceChip(
+                        label = col.title,
                         selected = col.id == collection.id,
                         onClick = { if (col.id != collection.id) onSwitchCollection(col) },
-                        label = { BasicText(col.title, style = TextStyle(fontSize = 12.sp), maxLines = 1) },
                     )
                 }
             }
