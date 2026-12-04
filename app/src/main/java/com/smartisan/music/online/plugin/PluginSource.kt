@@ -2,6 +2,7 @@ package com.smartisan.music.online.plugin
 
 import android.content.Context
 import com.smartisan.music.online.*
+import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.online.OnlineSource.Capability
 
 /**
@@ -102,16 +103,28 @@ class PluginSource(
 
     override suspend fun qrKey(): OnlineResult<QrSession> {
         val keyMap = call("qrKey").clean()
-        if (keyMap is OnlineResult.Error) return OnlineResult.Error(keyMap.reason)
+        if (keyMap is OnlineResult.Error) {
+            AppLog.w("PluginSource", "qrKey[$sourceId] 调用失败: ${keyMap.reason}")
+            return OnlineResult.Error(keyMap.reason)
+        }
         val data = (keyMap as OnlineResult.Success).data
         // [1.4.47·扫码容错] 兼容 {key=...} / 直接 return key（运行时包装成 value）两种形态
         val key = (data["key"] ?: data["value"] ?: data["qrcode_key"]).toString()
             .takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
-        if (key.isEmpty()) return OnlineResult.Error("未取到二维码（登录接口被拦截或未实现），请用 Cookie 登录")
+        if (key.isEmpty()) {
+            // [V155·可观测] 把插件原始返回打出来，真机失败时能定位是 host.http 调用失败/
+            // 白名单拒绝/接口返回 nil 的哪一环，不再只有一句笼统提示。
+            AppLog.w(
+                "PluginSource", "qrKey[$sourceId] 未取到 key，插件原始返回=$data",
+            )
+            return OnlineResult.Error("未取到二维码（登录接口被拦截或未实现），请用 Cookie 登录")
+        }
         val urlMap = call("qrUrl", mapOf("key" to key)).clean()
         val url = if (urlMap is OnlineResult.Success) {
             (urlMap.data["url"] ?: urlMap.data["value"])?.toString().orEmpty()
         } else ""
+        // [V158·可观测] qrUrl 是否返回、是否回退 key，都要落盘（不写 URL 明文，只记来源）。
+        AppLog.i("PluginSource", "qrKey[$sourceId] 成功: keyLen=${key.length} qrUrl=${url.isNotEmpty()} 回退key=${url.isEmpty()}")
         // [V153·二维码空白修复] qrUrl 拿不到时退回 key 本身作为二维码内容，
         // 保证 QRCodeWriter 有非空输入，不再生成空白二维码。
         val qrContent = url.ifEmpty { key }
@@ -128,6 +141,8 @@ class PluginSource(
         val code = (map["value"] ?: map["status"] ?: map["code"])?.toString()?.trim()
         val numeric = code?.toIntOrNull()
         val text = code?.lowercase()
+        // [V158·可观测] 插件 qrCheck 原始返回码落盘，真机失败能判断是码值没识别还是请求失败。
+        AppLog.i("PluginSource", "qrCheck[$sourceId] raw=$code keys=${map.keys}")
         val success = numeric == 803 || numeric == 200 ||
             text in setOf("success", "ok", "confirmed", "loggedin", "logged_in") ||
             map["token"] != null || map["userInfo"] != null || map["user"] != null
