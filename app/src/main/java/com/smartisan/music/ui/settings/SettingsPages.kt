@@ -2481,7 +2481,7 @@ private fun VolumeModeOption(
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     title: Int,
     summary: String?,
     shape: RowShape,
@@ -2570,7 +2570,7 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun settingsTextStyle(summary: Boolean = false) =
+internal fun settingsTextStyle(summary: Boolean = false) =
     TextStyle(
         fontSize =
             smartisanTextSize(
@@ -2584,7 +2584,7 @@ private fun settingsTextStyle(summary: Boolean = false) =
         platformStyle = PlatformTextStyle(includeFontPadding = true),
     )
 
-private enum class RowShape(val background: Int, val shadow: Int) {
+internal enum class RowShape(val background: Int, val shadow: Int) {
     Single(R.drawable.group_list_item_bg_single, R.drawable.list_content_item_single_shadow),
     Top(R.drawable.group_list_item_bg_top, R.drawable.list_content_item_top_shadow),
     Middle(R.drawable.group_list_item_bg_mid, R.drawable.list_content_item_middle_shadow),
