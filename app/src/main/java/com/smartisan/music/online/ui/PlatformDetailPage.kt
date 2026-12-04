@@ -105,11 +105,13 @@ internal fun PlatformDetailPage(
                         onAction = { manageTrack = track },
                         onClick = {
                             scope.launch {
-                                playTracks(
+                                message = when (val r = playTracks(
                                     listOf(track) + searchResult!!.tracks.filter { it.id != track.id },
                                     source, context, controller,
-                                )
-                                message = "已加入播放队列"
+                                )) {
+                                    is OnlineResult.Success -> "正在播放：${track.title}"
+                                    is OnlineResult.Error -> "播放失败：${r.reason}"
+                                }
                             }
                         },
                     )
