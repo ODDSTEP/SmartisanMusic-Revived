@@ -23,6 +23,11 @@ import java.security.MessageDigest
 object PluginMarket {
     private const val TAG = "PluginMarket"
     const val MARKET_URL = "https://lazer.naominet.dev/plugin/plugins.json"
+    // [V159·原生源仓库] 自有 GitHub 源仓库的 catalog（4 平台源 ZIP + 校验信息），与 Lazer 市场并列。
+    const val SOURCE_CATALOG_URL =
+        "https://raw.githubusercontent.com/ODDSTEP/chuizi-music-sources/master/catalog.json"
+    private const val SOURCE_RAW_BASE =
+        "https://raw.githubusercontent.com/ODDSTEP/chuizi-music-sources/master/"
 
     data class Entry(
         val id: String,
@@ -85,6 +90,24 @@ object PluginMarket {
             )
         }
     }.getOrDefault(emptyList())
+
+    /**
+     * [V159·原生源仓库] 拉取自有 GitHub 源仓库的 catalog。与 Lazer 市场 schema 基本一致，
+     * 复用 [parse]；条目已带 download(绝对 URL)/sha256/platforms/tags，校验与安装逻辑不变。
+     * 失败返回空列表（不阻断 Lazer 市场）。
+     */
+    suspend fun fetchFromSourceRepo(): List<Entry> = withContext(Dispatchers.IO) {
+        val resp = when (val r = OnlineHttpClient.get(SOURCE_CATALOG_URL)) {
+            is OnlineResult.Success -> r.data
+            is OnlineResult.Error -> {
+                AppLog.w(TAG, "自有源仓库 catalog 拉取失败: ${r.reason}")
+                return@withContext emptyList()
+            }
+        }
+        val entries = parse(resp.body)
+        AppLog.i(TAG, "自有源仓库 catalog: ${entries.size} 个原生源")
+        entries
+    }
 
     /** 只看支持 Android 的网关插件。 */
     fun androidGateways(entries: List<Entry>): List<Entry> =
