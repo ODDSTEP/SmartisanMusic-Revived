@@ -246,6 +246,7 @@ class NeteaseSource(private val context: Context) : OnlineSource {
     override suspend fun collectionTracks(
         collectionId: String,
         page: Int,
+        keyword: String,
     ): OnlineResult<PageResult<OnlineTrack>> = withContext(Dispatchers.IO) {
         // v6/playlist/detail 一次返回全部 trackIds + 前 N 首 tracks
         val payload = JSONObject().apply {
