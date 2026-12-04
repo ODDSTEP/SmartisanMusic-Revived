@@ -433,7 +433,7 @@ private fun UpdateInfoRow(
             label,
             modifier = Modifier.weight(1f).padding(start = iconArea / 2),
             style = TextStyle(
-                color = smartisanStateColor(R.color.setting_item_text_colorlist, pressed, false),
+                color = smartisanStateColor(R.color.setting_item_text_colorlist, true, pressed),
                 fontSize = smartisanTextSize(R.dimen.primary_text_size),
                 platformStyle = PlatformTextStyle(includeFontPadding = true),
             ),
@@ -442,7 +442,7 @@ private fun UpdateInfoRow(
             BasicText(
                 value,
                 style = TextStyle(
-                    color = smartisanStateColor(R.color.blue_btn_text_color_selector, pressed, false),
+                    color = smartisanStateColor(R.color.blue_btn_text_color_selector, true, pressed),
                     fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
