@@ -107,21 +107,42 @@ class PluginSource(
         // [1.4.47·扫码容错] 兼容 {key=...} / 直接 return key（运行时包装成 value）两种形态
         val key = (data["key"] ?: data["value"] ?: data["qrcode_key"]).toString()
             .takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
-        if (key.isEmpty()) return OnlineResult.Error("插件未实现扫码登录，请用 Cookie 登录")
+        if (key.isEmpty()) return OnlineResult.Error("未取到二维码（登录接口被拦截或未实现），请用 Cookie 登录")
         val urlMap = call("qrUrl", mapOf("key" to key)).clean()
-        val url = if (urlMap is OnlineResult.Success) urlMap.data["url"]?.toString().orEmpty() else ""
-        return OnlineResult.Success(QrSession(key, url, url))
+        val url = if (urlMap is OnlineResult.Success) {
+            (urlMap.data["url"] ?: urlMap.data["value"])?.toString().orEmpty()
+        } else ""
+        // [V153·二维码空白修复] qrUrl 拿不到时退回 key 本身作为二维码内容，
+        // 保证 QRCodeWriter 有非空输入，不再生成空白二维码。
+        val qrContent = url.ifEmpty { key }
+        return OnlineResult.Success(QrSession(key, qrContent, qrContent))
     }
 
     override suspend fun qrCheck(key: String): OnlineResult<QrCheckResult> {
         val r = call("qrCheck", mapOf("key" to key)).clean()
         if (r is OnlineResult.Error) return OnlineResult.Success(QrCheckResult.Error(r.reason))
         val map = (r as OnlineResult.Success).data
+        // [V153·扫码登录修复] Lazer 插件 qrCheck 返回标量状态码（800=过期/801=等待/802=已扫待确认/803=成功），
+        // 经 PluginRuntime 包装进 value；旧实现只读 map["status"] 文本 → 永远 Pending，扫码永远转圈。
+        // 这里同时兼容三种形态：Lazer 数值码（value/status）、文本状态、以及带 userInfo 的 table。
+        val code = (map["value"] ?: map["status"] ?: map["code"])?.toString()?.trim()
+        val numeric = code?.toIntOrNull()
+        val text = code?.lowercase()
+        val success = numeric == 803 || numeric == 200 ||
+            text in setOf("success", "ok", "confirmed", "loggedin", "logged_in") ||
+            map["token"] != null || map["userInfo"] != null || map["user"] != null
+        val expired = numeric == 800 || numeric == -1 ||
+            text in setOf("expired", "invalid", "timeout")
         return OnlineResult.Success(
-            when (map["status"]?.toString()) {
-                "success" -> QrCheckResult.Success(LoginState(true))
-                "expired" -> QrCheckResult.Expired
-                else -> QrCheckResult.Pending
+            when {
+                success -> QrCheckResult.Success(
+                    LoginState(
+                        loggedIn = true,
+                        nickname = (map["nickname"] ?: map["userName"])?.toString().orEmpty(),
+                    )
+                )
+                expired -> QrCheckResult.Expired
+                else -> QrCheckResult.Pending // 801/802 或其余：继续轮询
             },
         )
     }
