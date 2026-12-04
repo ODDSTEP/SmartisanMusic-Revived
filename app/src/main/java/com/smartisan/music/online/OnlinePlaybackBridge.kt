@@ -85,10 +85,7 @@ object OnlinePlaybackBridge {
     }
 
     private fun buildMediaItem(track: OnlineTrack, localUri: Uri): MediaItem {
-        val extras = android.os.Bundle().apply {
-            putString("online_source_id", track.sourceId)
-            putString("online_track_id", track.id)
-        }
+        val extras = onlineExtras(track)
         val metadata =
             MediaMetadata.Builder()
                 .setTitle(track.title)
@@ -103,10 +100,74 @@ object OnlinePlaybackBridge {
                 }
                 .build()
         return MediaItem.Builder()
-            .setMediaId("$MEDIA_ID_PREFIX${track.sourceId}|${track.id}")
+            .setMediaId(onlineMediaId(track))
             .setUri(localUri)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun onlineExtras(track: OnlineTrack) = android.os.Bundle().apply {
+        putString("online_source_id", track.sourceId)
+        putString("online_track_id", track.id)
+    }
+
+    /** 在线曲目稳定的 mediaId（占位项与真实播放项共用，供列表高亮/菜单反查）。 */
+    fun onlineMediaId(track: OnlineTrack): String =
+        "$MEDIA_ID_PREFIX${track.sourceId}|${track.id}"
+
+    /**
+     * [V152] 列表展示用的占位 MediaItem：元数据齐全、uri 为空（不播放），
+     * mediaId 与真实播放项一致，这样歌曲页标准行 SmartisanSongRow 能直接复用，
+     "正在播放"高亮也能命中。真实播放仍走 play()/addNext() 重新取流。
+     */
+    fun buildPlaceholderMediaItem(track: OnlineTrack): MediaItem {
+        val metadata =
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setDisplayTitle(track.title)
+                .setArtist(track.artist)
+                .setSubtitle(track.album.ifEmpty { track.artist })
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .setExtras(onlineExtras(track))
+                .apply { track.artworkUrl?.let { setArtworkUri(Uri.parse(it)) } }
+                .build()
+        return MediaItem.Builder()
+            .setMediaId(onlineMediaId(track))
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /**
+     * [V152·添加到下一首] 把单首在线曲目取流→缓存→MediaItem，插到当前播放项的下一首。
+     * 本地与在线曲目共用同一个 Media3 队列（insert 到 currentIndex+1，不 setMediaItems）。
+     * 返回插入后的媒体项数量提示。
+     */
+    suspend fun addNext(
+        context: Context,
+        controller: MediaController,
+        track: OnlineTrack,
+        source: OnlineSource,
+    ): OnlineResult<String> {
+        val streamed = source.stream(track)
+        val ready = when (streamed) {
+            is OnlineResult.Success -> streamed.data
+            is OnlineResult.Error -> {
+                if (!track.streamUrl.isNullOrEmpty()) track
+                else return OnlineResult.Error("获取播放地址失败：${streamed.reason}")
+            }
+        }
+        val url = ready.streamUrl ?: return OnlineResult.Error("无播放地址")
+        val cached = OnlineStreamCache.ensure(context, ready, url)
+        val localUri = when (cached) {
+            is OnlineResult.Success -> Uri.fromFile(cached.data)
+            is OnlineResult.Error -> return OnlineResult.Error("缓存失败：${cached.reason}")
+        }
+        val item = buildMediaItem(ready, localUri)
+        val insertAt = if (controller.mediaItemCount == 0) 0 else controller.currentMediaItemIndex + 1
+        controller.addMediaItems(insertAt, listOf(item))
+        AppLog.i(TAG, "在线曲目插入下一首: ${track.title} @ $insertAt")
+        return OnlineResult.Success("已添加到下一首：${track.title}")
     }
 
     /** 判断一个 mediaId 是否在线曲目。 */
