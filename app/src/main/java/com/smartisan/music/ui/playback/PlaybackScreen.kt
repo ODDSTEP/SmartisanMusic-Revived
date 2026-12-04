@@ -189,6 +189,10 @@ fun PlaybackScreen(
         }
     var scratchFlingJob by remember { mutableStateOf<Job?>(null) }
     var discManualRotationOffsetDegrees by remember { mutableFloatStateOf(0f) }
+    // [V153·双播放器预览交接] 打碟/拖进度落点后，预览声(独立 AudioTrack)保持出声覆盖
+    // 主播放器 seek 的 BUFFERING 空档，等主播放器 READY 再 stop 预览完成交接。
+    var previewHandoffActive by remember { mutableStateOf(false) }
+    var previewHandoffAtMs by remember { mutableLongStateOf(0L) }
     val sleepTimerState by PlaybackSleepTimer.state.collectAsStateWithLifecycle()
 
     // 1.2.26：DFF/APE 的时长/规格是后台探测出来的，写进 FormatCache 后不会产生 player 事件。
@@ -356,6 +360,23 @@ fun PlaybackScreen(
                             }
                         }
                     }
+                    // [V153·双播放器预览交接] 主播放器 seek 缓冲期间由独立预览 AudioTrack 出声，
+                    // 现在主播放器 READY 且在播 → 停预览、完成交接，用户全程听不到 BUFFERING 空档。
+                    // 超时兜底：2 秒仍未 READY（卡死/被切歌）强制停预览，杜绝两个音源并出。
+                    if (previewHandoffActive) {
+                        val handoffElapsed = SystemClock.elapsedRealtime() - previewHandoffAtMs
+                        val readyToHandoff =
+                            player.playbackState == Player.STATE_READY && nextState.isPlaybackActive
+                        if (readyToHandoff || handoffElapsed > PreviewHandoffTimeoutMs) {
+                            previewHandoffActive = false
+                            scratchSoundController.stop()
+                            AppLog.i(
+                                "Scratch",
+                                "双播放器预览交接完成：ready=$readyToHandoff elapsed=${handoffElapsed}ms " +
+                                    "（预览声停，主播放器接管）",
+                            )
+                        }
+                    }
                 }
             }
         playbackController.addListener(listener)
@@ -400,6 +421,7 @@ fun PlaybackScreen(
             PlaybackIntentAudit.play(controller, "大播放页·重置唱盘交互恢复播放")?.play()
         }
         controller?.setScratchSeekModeEnabled(false)
+        previewHandoffActive = false
         scratchSoundController.stop()
     }
 
@@ -448,6 +470,18 @@ fun PlaybackScreen(
                 "1.4.10(G-54) 唱盘缓冲期拖动只记目标 gen=$seekGeneration target=$positionMs，待补落",
             )
         }
+        // [V153·双播放器预览] 落点后不立即停预览：让独立预览 AudioTrack 以 100% 速率
+        // 从落点继续出声，盖住主播放器 seek 引起的 STATE_BUFFERING 空档。主播放器
+        // READY 时在 onEvents 里 stop 预览完成交接（见 previewHandoffActive 分支）。
+        // finishDiscScratch 定义在 scratchSourceUri val 之前，这里按当前 mediaId 现取（同一来源）。
+        val handoffUri = scratchSourceUriForMediaId(state.mediaItem?.mediaId)
+        if (resumePlaybackAfterDrag && playbackSettings.scratchEnabled && handoffUri != null) {
+            scratchSoundController.holdPreviewForHandoff(handoffUri, positionMs)
+            previewHandoffActive = true
+            previewHandoffAtMs = SystemClock.elapsedRealtime()
+        } else {
+            scratchSoundController.stop()
+        }
         if (resumePlaybackAfterDrag) {
             // [1.4.24·R39] 立即恢复 + 记账兜底：立即那次可能被转码/seek 冲掉，
             // 记账的那份会在 STATE_READY 时补落（见 onEvents 里的待恢复补落逻辑）。
@@ -456,7 +490,6 @@ fun PlaybackScreen(
             PlaybackIntentAudit.play(controller, "大播放页·打碟结束恢复播放")?.play()
         }
         controller?.setScratchSeekModeEnabled(false)
-        scratchSoundController.stop()
     }
 
     fun launchDiscScratchFling(
@@ -1015,6 +1048,13 @@ fun PlaybackScreen(
                     // 进度锚点用旧 presentationTimeUs 重建 → 缓冲完成播的位置与进度条无关。
                     // 这里延迟到 STATE_READY 后由 G-47 补落一次性定位，代际号保证只认最后一次。
                     if (!state.isBuffering && controller?.isCurrentMediaItemSeekable != false) {
+                        // [V153·双播放器预览] 进度条落点同样用独立预览声覆盖主播放器 seek 的
+                        // BUFFERING 空档（系统直读引擎无此问题，ExoPlayer 系引擎根治）。
+                        if (state.isPlaybackActive && playbackSettings.scratchEnabled && scratchSourceUri != null) {
+                            scratchSoundController.holdPreviewForHandoff(scratchSourceUri, positionMs)
+                            previewHandoffActive = true
+                            previewHandoffAtMs = SystemClock.elapsedRealtime()
+                        }
                         controller?.seekPlaybackTo(positionMs)
                     } else {
                         AppLog.i(
@@ -1495,6 +1535,9 @@ private const val SeekPositionHoldTimeoutMs = 10_000L
 // [1.4.24·R39] 待恢复播放意图的最长挂起时间：超过就丢弃，避免陈年意图在很久以后的
 // 某个 READY 里冒出来自动播放。
 private const val PendingResumePlayTimeoutMs = 15_000L
+// [V153·双播放器预览] 预览声交接最多保持 2 秒：主播放器 seek 缓冲一般 <300ms，
+// 2 秒还没 READY 说明卡死/切歌，必须停掉预览声避免两个音源同时出声。
+private const val PreviewHandoffTimeoutMs = 2_000L
 
 /**
  * [1.4.24·R41] 下次爆豆音的间隔（毫秒），按「次/秒」分布反算。
