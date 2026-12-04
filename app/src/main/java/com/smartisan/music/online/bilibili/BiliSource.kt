@@ -276,16 +276,15 @@ class BiliSource(private val context: Context) : OnlineSource {
         withContext(Dispatchers.IO) {
             val mid = loadCred()?.mid
             if (mid.isNullOrEmpty()) return@withContext OnlineResult.Error("请先登录 B站")
-            // [1.4.47·收藏夹只显示一个修复] created/list-all 的收藏夹 id 字段是 "id"（mlid），
-            // 不是 "media_id"。旧代码 optLong("media_id") 恒为 0 → 所有夹 key 相同 → UI 只显示一个
-            // 且点进去 media_id=0 → 空。改用 "id"，并按 B站文档补 type=2。
+            // [V152·收藏夹根治] 只列「自己创建的收藏夹」（created/list-all，含默认夹/私密夹）。
+            // 删除 collected/list——那是「收藏的别人的收藏夹/系列」，用户明确不要出现。
+            // id 字段用 "id"（mlid 完整 id），不是 "media_id"；默认夹也必须在这里。
             val items = mutableListOf<OnlineCollection>()
             val seenIds = mutableSetOf<String>()
             fun appendFrom(arr: org.json.JSONArray?) {
                 if (arr == null) return
                 for (i in 0 until arr.length()) {
                     val f = arr.optJSONObject(i) ?: continue
-                    // mlid = id（完整 id）；老接口个别返回 media_id，双取兼容
                     val mlid = f.optLong("id").takeIf { it > 0 }?.toString()
                         ?: f.optLong("media_id").takeIf { it > 0 }?.toString()
                         ?: continue
@@ -302,24 +301,17 @@ class BiliSource(private val context: Context) : OnlineSource {
                     )
                 }
             }
-            // ① 自己创建的全部收藏夹（含默认夹/私密夹）
             when (val r = OnlineHttpClient.get(
                 "$API/x/v3/fav/folder/created/list-all?up_mid=$mid&type=2",
                 referer = REFERER, headers = listOf("Cookie: ${cookieHeader()}"),
             )) {
                 is OnlineResult.Success -> when (val p = parseBiliBody(r.data.body)) {
-                    is OnlineResult.Success -> appendFrom(p.data.optJSONArray("list"))
-                    else -> Unit
-                }
-                else -> Unit
-            }
-            // ② 收藏的别人的收藏夹（PiliPlus userSubFolder）：补齐"其他收藏夹"
-            when (val r = OnlineHttpClient.get(
-                "$API/x/v3/fav/folder/collected/list?up_mid=$mid&pn=1&ps=20&platform=web",
-                referer = REFERER, headers = listOf("Cookie: ${cookieHeader()}"),
-            )) {
-                is OnlineResult.Success -> when (val p = parseBiliBody(r.data.body)) {
-                    is OnlineResult.Success -> appendFrom(p.data.optJSONArray("list"))
+                    is OnlineResult.Success -> {
+                        val d = p.data
+                        appendFrom(d.optJSONArray("list"))
+                        // 个别返回结构把列表放在 info
+                        if (items.isEmpty()) appendFrom(d.optJSONObject("info")?.optJSONArray("list"))
+                    }
                     else -> Unit
                 }
                 else -> Unit
@@ -331,10 +323,14 @@ class BiliSource(private val context: Context) : OnlineSource {
     override suspend fun collectionTracks(
         collectionId: String,
         page: Int,
+        keyword: String,
     ): OnlineResult<PageResult<OnlineTrack>> = withContext(Dispatchers.IO) {
+        // [V152] keyword 走资源搜索 URL 编码；只在该收藏夹内过滤，绝不查本地库。
+        val kw = java.net.URLEncoder.encode(keyword, "UTF-8")
         val resp = when (val r = OnlineHttpClient.get(
             // [1.4.47·夹内空修复] ps 定义域 1~20，旧值超出上限被 B站拒（-400/空）→ 收藏夹显示空。
-            "$API/x/v3/fav/resource/list?media_id=$collectionId&pn=${page + 1}&ps=20&keyword=&order=mtime&type=0&tid=0&platform=web",
+            // [V152·分页] pn 从 1 起（page+1），has_more 驱动上拉加载；keyword 仅夹内过滤。
+            "$API/x/v3/fav/resource/list?media_id=$collectionId&pn=${page + 1}&ps=20&keyword=$kw&order=mtime&type=0&tid=0&platform=web",
             referer = REFERER, headers = listOf("Cookie: ${cookieHeader()}"),
         )) {
             is OnlineResult.Success -> r.data
