@@ -44,6 +44,11 @@ internal data class PlaybackMoreActionCallbacks(
     val onScratchToggle: () -> Unit,
     val onDeleteClick: () -> Unit,
     val onDismissRequest: () -> Unit,
+    // [V152·在线曲目专用菜单] 默认空实现，避免本地曲目调用点改动。
+    val onOnlineAddNext: () -> Unit = {},
+    val onOnlineChangeCollection: () -> Unit = {},
+    val onOnlineCancelFavorite: () -> Unit = {},
+    val onOnlineViewArtist: () -> Unit = {},
 )
 
 @Composable
@@ -56,20 +61,25 @@ internal fun PlaybackMoreActionsOverlay(
     addToPlaylistEnabled: Boolean,
     shareEnabled: Boolean,
     callbacks: PlaybackMoreActionCallbacks,
+    onlineMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     PlaybackBottomPanel(visible, callbacks.onDismissRequest, modifier) {
         SmartisanMenuTitleBar(stringResource(R.string.select_action), callbacks.onDismissRequest)
         val items =
-            buildMoreActions(
-                favoriteEnabled,
-                visualPage,
-                scratchEnabled,
-                sleepTimerActive,
-                addToPlaylistEnabled,
-                shareEnabled,
-                callbacks,
-            )
+            if (onlineMode) {
+                buildOnlineMoreActions(callbacks)
+            } else {
+                buildMoreActions(
+                    favoriteEnabled,
+                    visualPage,
+                    scratchEnabled,
+                    sleepTimerActive,
+                    addToPlaylistEnabled,
+                    shareEnabled,
+                    callbacks,
+                )
+            }
         items.chunked(MoreActionColumnCount).forEach { row ->
             Row(Modifier.fillMaxWidth().height(74.dp)) {
                 row.forEach { item -> MoreActionCell(item, Modifier.weight(1f).fillMaxHeight()) }
@@ -238,6 +248,45 @@ private data class MoreActionItem(
     val enabled: Boolean = true,
     val selected: Boolean = false,
     val onClick: () -> Unit,
+)
+
+/** [V152·大播放页在线专用菜单] 在线曲目用「加到下一首/更改收藏夹/取消收藏/查看UP主」替换本地的加歌单/喜欢/删除。 */
+private fun buildOnlineMoreActions(
+    callbacks: PlaybackMoreActionCallbacks,
+): List<MoreActionItem> = listOf(
+    MoreActionItem(
+        labelRes = R.string.online_add_next,
+        iconRes = R.drawable.more_select_icon_addplay,
+        pressedIconRes = R.drawable.more_select_icon_addplay_down,
+        onClick = callbacks.onOnlineAddNext,
+    ),
+    MoreActionItem(
+        labelRes = R.string.online_change_collection,
+        iconRes = R.drawable.more_select_icon_favorite_add,
+        pressedIconRes = R.drawable.more_select_icon_favorite_add_down,
+        onClick = callbacks.onOnlineChangeCollection,
+    ),
+    MoreActionItem(
+        labelRes = R.string.online_cancel_favorite,
+        iconRes = R.drawable.more_select_icon_favorite_cancel,
+        pressedIconRes = R.drawable.more_select_icon_favorite_cancel_down,
+        onClick = callbacks.onOnlineCancelFavorite,
+    ),
+    MoreActionItem(
+        labelRes = R.string.online_view_uploader,
+        iconRes = R.drawable.more_select_icon_artist,
+        onClick = callbacks.onOnlineViewArtist,
+    ),
+    MoreActionItem(
+        labelRes = R.string.audio_output,
+        iconRes = R.drawable.more_select_icon_audio_output,
+        onClick = callbacks.onAudioOutputClick,
+    ),
+    MoreActionItem(
+        labelRes = R.string.lyrics,
+        iconRes = R.drawable.more_select_icon_lyric,
+        onClick = callbacks.onLyricsToggle,
+    ),
 )
 
 private fun buildMoreActions(
