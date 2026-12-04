@@ -43,7 +43,10 @@ class V150ContractTest {
         assertTrue("nil 返回须转空 map", runtime.contains("OnlineResult.Success(emptyMap())"))
         assertTrue("标量须包装进 value", runtime.contains("mapOf(\"value\" to fromLuaAny(result))"))
         assertTrue("qrKey 须从 value 兜底", pluginSource.contains("data[\"value\"]"))
-        assertTrue("须给 Cookie 登录提示", pluginSource.contains("插件未实现扫码登录"))
+        // [V153] 旧断言"插件未实现扫码登录"已作废：插件其实实现了扫码，真实问题是
+        // qrCheck 只读 status 文本、漏了 Lazer 标量状态码（803/800）。文案改为更准确的
+        // "未取到二维码…请用 Cookie 登录"，并新增标量码映射（见 V153ContractTest）。
+        assertTrue("须给 Cookie 登录提示", pluginSource.contains("请用 Cookie 登录"))
     }
 
     // ④ 同名去重 + 原生优先：避免「两个哔哩哔哩」。
