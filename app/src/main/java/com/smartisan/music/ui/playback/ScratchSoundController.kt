@@ -73,6 +73,13 @@ internal class ScratchSoundController(
     @Volatile
     private var scratchActive = false
 
+    // [V153·双播放器预览] 落点后预览声"自由滑行"直到主播放器 READY 再交接：
+    // true 时 playbackLoop 不因缺少新的搓碟 motion 而把播放速率归零，
+    // 而是用已解码的 PCM 窗口按正常速率持续出声，覆盖主播放器 seek 引起的 BUFFERING 空档。
+    // 这是"第二个播放器"——独立 AudioTrack + 独立解码，完全不经过 ExoPlayer 的 renderer。
+    @Volatile
+    private var freewheel = false
+
     @Volatile
     private var scratchPositionMs = 0L
 
@@ -188,6 +195,7 @@ internal class ScratchSoundController(
         sourceUri: Uri?,
         positionMs: Long,
     ) {
+        freewheel = false
         prepareSource(sourceUri, positionMs)
         scratchPositionMs = positionMs
         scratchActive = true
@@ -195,6 +203,41 @@ internal class ScratchSoundController(
         requestedPlaybackRatePermille = 0f
         lastMotionRealtimeMs = 0L
         cursorResetGeneration += 1
+        wakePlaybackThread()
+    }
+
+    /**
+     * [V153·双播放器预览] 打碟/拖动落点后进入"交接保持"：
+     * 用已解码的 PCM 窗口按 100% 速率从落点持续播放（第二个播放器），
+     * 覆盖主播放器 seek 引起的 STATE_BUFFERING 空档，直到主播放器 READY 后
+     * 由 [stop] 停掉预览、主播放器无缝接管。缓冲未就绪时本方法仍安全：
+     * shouldPlay 会因 buffer==null 为 false，不产生任何声音，等解码完成自动跟上。
+     */
+    fun holdPreviewForHandoff(sourceUri: Uri?, positionMs: Long) {
+        if (released) return
+        // 落点可能与当前 scratch 位置不同（如惯性 fling 之后），确保缓冲覆盖落点。
+        currentSourceUri?.takeIf { it == sourceUri } ?: prepareSource(sourceUri, positionMs)
+        requestBufferForPositionSafely(sourceUri, positionMs)
+        freewheel = true
+        scratchActive = true
+        scratchPositionMs = positionMs
+        requestedDirection = 1
+        requestedPlaybackRatePermille = 1_000f // 100% 正常速率
+        lastMotionRealtimeMs = SystemClock.elapsedRealtime()
+        cursorResetGeneration += 1
+        wakePlaybackThread()
+    }
+
+    private fun requestBufferForPositionSafely(sourceUri: Uri?, positionMs: Long) {
+        val uri = sourceUri ?: return
+        val key = currentSourceKey ?: uri.toString()
+        requestBufferForPosition(uri, key, positionMs)
+    }
+
+    /** 落点变化但仍在交接保持中时，仅更新目标位置，不打断当前出声。 */
+    fun updateHandoffPosition(positionMs: Long) {
+        if (released || !freewheel) return
+        scratchPositionMs = positionMs
         wakePlaybackThread()
     }
 
@@ -237,6 +280,7 @@ internal class ScratchSoundController(
     }
 
     fun stop() {
+        freewheel = false
         scratchActive = false
         requestedDirection = 0
         requestedPlaybackRatePermille = 0f
@@ -268,7 +312,9 @@ internal class ScratchSoundController(
                 // requestedPlaybackRatePermille / direction 会一直保留最后一次摩擦值，
                 // cursor 越界后反复从同一相位重播同一小段，产生周期性刺耳「恶声」。
                 // lastMotionRealtimeMs 此前只写不读，静止保护形同虚设。
-                if (scratchActive) {
+                // [V153] freewheel（交接保持）期间故意跳过静止归零：此时没有人手再摩擦，
+                // 但仍需以 100% 速率持续出声覆盖主播放器 seek 缓冲，直到 stop() 交接。
+                if (scratchActive && !freewheel) {
                     val last = lastMotionRealtimeMs
                     if (last == 0L ||
                         SystemClock.elapsedRealtime() - last > ScratchMotionIdleTimeoutMs
