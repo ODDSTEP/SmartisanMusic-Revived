@@ -34,11 +34,13 @@ class V149ContractTest {
         assertFalse("不得再用 ps=40", bili.contains("ps=40"))
     }
 
-    // ③ 只显示默认夹修复：用 id(mlid) 字段 + 补 collected/list。
+    // ③ 只显示默认夹修复：用 id(mlid) 字段 + 去重。
+    // [V152·需求变更] 用户明确不要「收藏的别人的收藏夹」，collected/list 已移除；
+    // 此处改为断言不再调用它，并由 V152 契约测试锁定。
     @Test
     fun `收藏夹全量拉取修复`() {
         assertTrue("须用 id(mlid) 字段", bili.contains("optLong(\"id\")"))
-        assertTrue("须补拉收藏的收藏夹", bili.contains("folder/collected/list"))
+        assertFalse("V152 起不得再拉收藏的收藏夹", bili.contains("folder/collected/list"))
         assertTrue("须去重", bili.contains("seenIds.add"))
         assertTrue("created/list-all 须带 type=2", bili.contains("created/list-all?up_mid=\$mid&type=2"))
     }
@@ -65,11 +67,13 @@ class V149ContractTest {
         assertTrue("SettingsSwitchRow 须支持动态标题", settings.contains("titleText: String? = null"))
     }
 
-    // ⑥ 设置页卡片式 UI：账号行/关于行用白底+阴影资源（非裸行）。
+    // ⑥ 设置页卡片式 UI：账号行/关于行用白底+阴影（非裸行）。
+    // [V152·标准返工] 账号行改复用 SettingsRow/RowShape，阴影由 RowShape 统一定义，
+    // 源码不再显式写 smartisanShadowBackground；由 V152 契约测试锁定标准组件复用。
     @Test
     fun `设置页卡片式UI`() {
-        assertTrue("账号行须用卡片阴影背景", accounts.contains("smartisanShadowBackground("))
-        assertTrue("账号行须用 group_list_item_bg", accounts.contains("group_list_item_bg_top"))
+        assertTrue("账号行须用标准 RowShape", accounts.contains("RowShape.at("))
+        assertTrue("账号行须用标准 SettingsRow", accounts.contains("SettingsRow("))
         assertTrue("关于行须用卡片阴影背景", about.contains("smartisanShadowBackground("))
         assertTrue("关于行须用 group_list_item_bg", about.contains("group_list_item_bg_top"))
     }
