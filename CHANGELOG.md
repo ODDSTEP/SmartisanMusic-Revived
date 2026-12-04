@@ -8,6 +8,7 @@
 
 ## 近期版本
 
+- **1.4.48**（versionCode 112）：承接 V151/V152 两轮未出包代码首次编进 APK。**下载合法性闸门**：应用更新下载先验 ZIP 魔数+声明 size+SHA-256，挡住 HTML 错误页/截断文件被当 APK 送进系统安装器（根治"解析软件包时出现问题"）；插件下载先验 ZIP 魔数。**在线音乐列表 UI/收藏夹/菜单根治 + 加到下一首**：设置页在线账号/插件管理两卡复用标准设置行组件（修截字）；B站只显自建收藏夹（`created/list-all`）+ 默认夹 `resource/list` 全量分页 + 夹内关键词搜索；在线歌曲改为与本地歌曲页同构的 `SmartisanSongRow` 白底列表 + 在线专用菜单（加到下一首/更改收藏夹/取消收藏/查看UP主）；大播放页在线曲目切在线菜单；`OnlinePlaybackBridge.addNext()` 把在线曲插到当前播放项下一首，本地+在线共用 Media3 队列。配套验收见 Release 的 v1.4.48-真机验收清单.md。
 - **1.4.47**（versionCode 111）：在线音乐四报错根治（B站搜索 -400 签名失效族主动刷新重试 + `web_location`、网易扫码 HTML/WAF 拦截友好提示、酷狗扫码返回值非法容错、同名两个哔哩哔哩按平台归一去重原生源优先）；插件管理 UI（设置页逐个开关+卸载，默认开可关）；**四平台内置源开箱即用**（酷狗/YouTube Music/Spotify/Apple Music 的 Lua 源码随包内置到 assets，启动即释放注册，不依赖外部市场与手动安装）。配套公开源仓库 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。
 - **1.4.46**（versionCode 110）：USB 独占切后台卡顿/变音根治（校准限幅 ±3% + stall 冷却 2.5s + worker 实时调度 SCHED_FIFO/RR/nice -20）；缓冲四档（低延迟/均衡/抗抖/智能自适应）。
 - **1.4.45**（versionCode 109）：数字音量延迟根治、拖进度清零与后台擅切进度、滋滋噪音缓解、播放栏渐变细节、唱盘按钮轴对称。
