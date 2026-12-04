@@ -46,67 +46,98 @@ internal fun PluginMarketPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var entries by remember { mutableStateOf<List<PluginMarket.Entry>>(emptyList()) }
-    var message by remember { mutableStateOf("加载插件市场…") }
+    var sourceEntries by remember { mutableStateOf<List<PluginMarket.Entry>>(emptyList()) }
+    var lazerEntries by remember { mutableStateOf<List<PluginMarket.Entry>>(emptyList()) }
+    var message by remember { mutableStateOf("加载源市场…") }
     var busyId by remember { mutableStateOf<String?>(null) }
     var installedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(Unit) {
         PluginManager.refreshInstalled(context.applicationContext)
         installedIds = PluginManager.installed.value.map { it.id }.toSet()
+        // [V159] 自有 GitHub 源仓库优先（原生源·sha256 校验），Lazer 社区市场作补充。
+        val sourceIds: Set<String>
+        val own = PluginMarket.fetchFromSourceRepo().let(PluginMarket::androidGateways)
+        sourceEntries = own
+        sourceIds = own.map { it.id }.toSet()
         when (val r = PluginMarket.fetch()) {
             is PluginMarket.FetchResult.Success -> {
-                entries = PluginMarket.androidGateways(r.entries)
-                message = if (entries.isEmpty()) "暂无支持 Android 的插件" else ""
+                // 自有仓库已提供的平台不再重复列在 Lazer 组
+                lazerEntries = PluginMarket.androidGateways(r.entries).filterNot { it.id in sourceIds }
+                message = if (own.isEmpty() && lazerEntries.isEmpty()) "暂无支持 Android 的音源" else ""
             }
-            is PluginMarket.FetchResult.Failure -> message = "加载失败：${r.reason}"
+            is PluginMarket.FetchResult.Failure ->
+                message = if (own.isNotEmpty()) "" else "加载失败：${r.reason}"
+        }
+    }
+
+    // [V159] 两组共用同一安装逻辑（下载+SHA256+注册），仅来源不同。
+    fun installEntry(entry: PluginMarket.Entry) {
+        if (entry.id in installedIds || busyId != null) return
+        busyId = entry.id
+        message = "正在安装 ${entry.name}…"
+        scope.launch {
+            when (val r = PluginMarket.install(context.applicationContext, entry)) {
+                is PluginMarket.InstallMarketResult.Success -> {
+                    PluginSource.create(context.applicationContext, r.manifest)
+                        ?.let(SourceRegistry::register)
+                    installedIds = installedIds + entry.id
+                    message = "${entry.name} 安装成功，已加入在线平台"
+                    busyId = null
+                    onInstalled()
+                }
+                is PluginMarket.InstallMarketResult.Failure -> {
+                    message = "安装失败：${r.reason}"
+                    busyId = null
+                }
+            }
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        OnlineTitleBar(title = "插件市场", onBack = onBack)
+        OnlineTitleBar(title = "源市场", onBack = onBack)
         LazyColumn(Modifier.fillMaxWidth().weight(1f).libraryTexture(pageDeep = true)) {
-            item { OnlineSectionHeader("Lazer 社区网关插件") }
-            itemsIndexed(entries, key = { _, e -> e.id }) { _, entry ->
-                val installed = entry.id in installedIds
-                val status = when {
-                    busyId == entry.id -> "安装中…"
-                    installed -> "已安装"
-                    else -> "v${entry.version} · ${entry.license.ifEmpty { entry.author }}"
+            // [V159] 第一组：自有 GitHub 仓库原生源（sha256 校验）
+            if (sourceEntries.isNotEmpty()) {
+                item { OnlineSectionHeader("原生源 · 本项目 GitHub 仓库") }
+                itemsIndexed(sourceEntries, key = { _, e -> "src_" + e.id }) { _, entry ->
+                    val installed = entry.id in installedIds
+                    val status = when {
+                        busyId == entry.id -> "安装中…"
+                        installed -> "已安装"
+                        else -> "v${entry.version} · 自有仓库"
+                    }
+                    OnlineRow(
+                        iconRes = R.drawable.morepage_playlist_selector,
+                        label = entry.name,
+                        value = status,
+                        onClick = { installEntry(entry) },
+                    )
                 }
-                OnlineRow(
-                    iconRes = R.drawable.morepage_playlist_selector,
-                    label = entry.name,
-                    value = status,
-                    onClick = {
-                        if (installed || busyId != null) return@OnlineRow
-                        busyId = entry.id
-                        message = "正在安装 ${entry.name}…"
-                        scope.launch {
-                            when (val r = PluginMarket.install(context.applicationContext, entry)) {
-                                is PluginMarket.InstallMarketResult.Success -> {
-                                    // 注册为新平台（若 describe 成功）
-                                    PluginSource.create(context.applicationContext, r.manifest)
-                                        ?.let(SourceRegistry::register)
-                                    installedIds = installedIds + entry.id
-                                    message = "${entry.name} 安装成功，已加入在线平台"
-                                    busyId = null
-                                    onInstalled()
-                                }
-                                is PluginMarket.InstallMarketResult.Failure -> {
-                                    message = "安装失败：${r.reason}"
-                                    busyId = null
-                                }
-                            }
-                        }
-                    },
-                )
+            }
+            // 第二组：Lazer 社区插件（去重后）
+            if (lazerEntries.isNotEmpty()) {
+                item { Spacer(Modifier.height(12.dp)); OnlineSectionHeader("插件源 · Lazer 社区市场") }
+                itemsIndexed(lazerEntries, key = { _, e -> "lazer_" + e.id }) { _, entry ->
+                    val installed = entry.id in installedIds
+                    val status = when {
+                        busyId == entry.id -> "安装中…"
+                        installed -> "已安装"
+                        else -> "v${entry.version} · ${entry.license.ifEmpty { entry.author }}"
+                    }
+                    OnlineRow(
+                        iconRes = R.drawable.morepage_playlist_selector,
+                        label = entry.name,
+                        value = status,
+                        onClick = { installEntry(entry) },
+                    )
+                }
             }
             item {
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.padding(horizontal = dimensionResource(R.dimen.listview_items_margin_left))) {
                     BasicText(
-                        "插件来自 lazer.naominet.dev 社区市场，安装前校验 SHA-256。",
+                        "原生源来自本项目 GitHub 仓库（chuizi-music-sources），插件源来自 lazer.naominet.dev 社区市场；安装前均校验 SHA-256。",
                         style = TextStyle(
                             color = colorResource(R.color.setting_item_summary_text_color),
                             fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
