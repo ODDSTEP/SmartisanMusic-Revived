@@ -40,6 +40,7 @@ import com.smartisan.music.ui.components.smartisanTextSize
 import com.smartisan.music.ui.theme.monetSurfaceContainer
 import com.smartisan.music.ui.theme.monetSeparatorLetterColor
 import com.smartisan.music.ui.theme.currentThemePalette
+import com.smartisan.music.ui.theme.themedListRowBackground
 
 /** 在线页标题栏：返回箭头 + 标题，布局/阴影沿用全局 SmartisanTitleBar。 */
 @Composable
@@ -95,6 +96,8 @@ internal fun OnlineRow(
     Row(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = dimensionResource(R.dimen.list_item_min_height))
+            // [V153·列表式UI] 复用歌曲页同款标准列表行背景，文字不再直接贴在条纹背景上。
+            .themedListRowBackground(pressed = pressed, focused = focused)
             .clickable(
                 interactionSource = interactions,
                 indication = null,
@@ -114,7 +117,7 @@ internal fun OnlineRow(
             label,
             modifier = Modifier.weight(1f),
             style = TextStyle(
-                color = smartisanStateColor(R.color.setting_item_text_colorlist, pressed, focused),
+                color = smartisanStateColor(R.color.setting_item_text_colorlist, true, pressed, focused = focused),
                 fontSize = smartisanTextSize(R.dimen.primary_text_size),
                 platformStyle = PlatformTextStyle(includeFontPadding = true),
             ),
@@ -125,7 +128,7 @@ internal fun OnlineRow(
             BasicText(
                 value,
                 style = TextStyle(
-                    color = smartisanStateColor(R.color.blue_btn_text_color_selector, pressed, focused),
+                    color = smartisanStateColor(R.color.blue_btn_text_color_selector, true, pressed, focused = focused),
                     fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
@@ -174,7 +177,7 @@ internal fun OnlineTextRow(
                 title,
                 modifier = Modifier.weight(1f),
                 style = TextStyle(
-                    color = smartisanStateColor(R.color.setting_item_text_colorlist, pressed, false),
+                    color = smartisanStateColor(R.color.setting_item_text_colorlist, true, pressed),
                     fontSize = smartisanTextSize(R.dimen.primary_text_size),
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
