@@ -37,6 +37,8 @@ internal fun PlatformDetailPage(
     var message by remember { mutableStateOf("") }
     var showLogin by remember { mutableStateOf(false) }
     var manageTrack by remember { mutableStateOf<OnlineTrack?>(null) }
+    // [V157·登出入口对齐] 与设置页 OnlineAccountsSection 同性质：点已登录账号先弹二次确认，杜绝误触掉线。
+    var confirmLogout by remember { mutableStateOf(false) }
 
     LaunchedEffect(source.sourceId) {
         loginState = when (val r = source.loginState()) {
@@ -65,11 +67,8 @@ internal fun PlatformDetailPage(
                     value = null,
                     onClick = {
                         if (loginState?.loggedIn == true) {
-                            scope.launch {
-                                source.logout()
-                                loginState = LoginState(false)
-                                collections = emptyList()
-                            }
+                            // [V157] 先弹二次确认，不在onClick里直接 logout
+                            confirmLogout = true
                         } else showLogin = true
                     },
                 )
@@ -157,6 +156,23 @@ internal fun PlatformDetailPage(
             track = track,
             onDismiss = { manageTrack = null },
             onDone = { msg -> message = msg },
+        )
+    }
+
+    // [V157·登出入口对齐] 与设置页同款二次确认，统一 App 弹窗风格且不被小播放栏遮挡。
+    if (confirmLogout) {
+        OnlineConfirmDialog(
+            title = "退出登录",
+            message = "确定退出「${source.displayName}」？退出后需重新扫码或粘贴 Cookie 登录。",
+            confirmLabel = "退出",
+            onConfirm = {
+                scope.launch {
+                    source.logout()
+                    loginState = LoginState(false)
+                    collections = emptyList()
+                }
+            },
+            onDismiss = { confirmLogout = false },
         )
     }
 }
