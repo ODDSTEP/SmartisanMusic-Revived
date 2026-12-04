@@ -1415,6 +1415,31 @@ fun PlaybackScreen(
                     }
                 }
             },
+            // [V152·大播放页在线专用菜单]
+            onlineMode = currentMediaId?.let {
+                com.smartisan.music.online.OnlinePlaybackBridge.isOnline(it)
+            } == true,
+            onOnlineAddNext = {
+                showMorePanel = false
+                state.mediaItem?.let { item ->
+                    if (controller != null && controller.mediaItemCount > 0) {
+                        controller.addMediaItems(controller.currentMediaItemIndex + 1, listOf(item))
+                        context.toast(com.smartisan.music.R.string.online_add_next)
+                    }
+                }
+            },
+            onOnlineChangeCollection = {
+                showMorePanel = false
+                android.widget.Toast.makeText(context, "请到该平台的收藏夹列表里更改收藏夹", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onOnlineCancelFavorite = {
+                showMorePanel = false
+                android.widget.Toast.makeText(context, "请到该平台的收藏夹列表里取消收藏", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onOnlineViewArtist = {
+                showMorePanel = false
+                android.widget.Toast.makeText(context, "UP主作品请到该平台的收藏夹页查看", android.widget.Toast.LENGTH_SHORT).show()
+            },
         )
         AudioOutputOverlay(
             visible = showAudioOutputDialog,
