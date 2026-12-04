@@ -37,8 +37,8 @@ android {
         //   + 通知两修（⑤喜欢/循环图标自带色切换/⑥关大按钮点通知文字回原页）
         //   + ⑦播放栏渐变方案B（1.4.24 视觉机制 + forceTransition 四开关任一放行）。
         // 1.4.46 已出包（110），本轮递增到 111（四报错根治 + 插件开关 + 同名去重 + 四平台内置源）。
-        versionCode = 112
-        versionName = "1.4.48"
+        versionCode = 113
+        versionName = "1.4.49"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
