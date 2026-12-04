@@ -96,6 +96,17 @@ object UpdateDownloader {
                     }
                 }
                 if (!ok) continue
+                // [V151] 落盘内容合法性闸门：先确认下载到的真是 APK，再谈安装。
+                // 解析软件包失败的根源=下载到 HTML 错误页/截断文件却被当 APK 送进安装器。
+                when (val validity = validateApk(dest, asset.size)) {
+                    is ApkValidity.Invalid -> {
+                        AppLog.w(TAG, "下载内容非法: ${validity.reason} (${dest.length()} bytes)")
+                        dest.delete()
+                        lastError = validity.reason
+                        continue
+                    }
+                    ApkValidity.Ok -> Unit
+                }
                 // 校验 SHA-256
                 val expect = expectedSha256?.takeIf { it.isNotBlank() } ?: asset.sha256Hex
                 if (expect.isNotBlank()) {
@@ -124,6 +135,35 @@ object UpdateDownloader {
             if (asset.sha256Hex.isNotBlank()) return@withContext asset.sha256Hex
             null
         }
+
+    /** 落盘内容合法性判定（可单测的纯逻辑，不依赖 Android）。 */
+    sealed class ApkValidity {
+        object Ok : ApkValidity()
+        data class Invalid(val reason: String) : ApkValidity()
+    }
+
+    /**
+     * 校验下载到的文件真是 APK：
+     * 1) 以 ZIP 本地文件头魔数 `PK\x03\x04` 开头（HTML 错误页/文本都会在此被挡）；
+     * 2) 大小与 Release 声明的 size 相符（截断/代理追加内容在此被挡，size<=0 跳过）。
+     *
+     * 注意：真机"解析软件包时出现问题"=系统安装器拿到非 APK/损坏 APK，本闸门在拉起安装器之前拦截。
+     */
+    fun validateApk(file: File, declaredSize: Long = -1L): ApkValidity {
+        if (!file.exists()) return ApkValidity.Invalid("安装包不存在")
+        val length = file.length()
+        if (length < 4) return ApkValidity.Invalid("下载内容过小，可能未下载完整")
+        val magic = ByteArray(4)
+        file.inputStream().use { it.read(magic) }
+        val isZipMagic = magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte() &&
+            (magic[2] == 0x03.toByte() || magic[2] == 0x05.toByte() || magic[2] == 0x07.toByte()) &&
+            (magic[3] == 0x04.toByte() || magic[3] == 0x06.toByte() || magic[3] == 0x08.toByte())
+        if (!isZipMagic) return ApkValidity.Invalid("下载到的不是安装包（可能是网络错误页），请重试")
+        if (declaredSize > 0 && length != declaredSize) {
+            return ApkValidity.Invalid("下载不完整（$length/$declaredSize 字节），请重试")
+        }
+        return ApkValidity.Ok
+    }
 
     private fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
