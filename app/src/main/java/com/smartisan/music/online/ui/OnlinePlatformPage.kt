@@ -2,7 +2,6 @@ package com.smartisan.music.online.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -30,7 +29,7 @@ import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
 import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.components.smartisanTextSize
 import com.smartisan.music.ui.library.libraryTexture
-import com.smartisan.music.ui.theme.monetSurfaceContainer
+import com.smartisan.music.ui.theme.themedListRowBackground
 import kotlinx.coroutines.launch
 
 /**
@@ -187,13 +186,13 @@ private fun CollectionRow(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectSmartisanPressedAsState()
-    val container = monetSurfaceContainer() ?: colorResource(R.color.list_selection_background)
+    // [V153·列表式UI] 去掉自造淡蓝圆角卡片，改复用歌曲页同款标准列表行背景。
     Row(
         modifier = Modifier.fillMaxWidth()
-            .padding(horizontal = dimensionResource(R.dimen.list_item_left_right_margin), vertical = 4.dp)
-            .background(container, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .heightIn(min = dimensionResource(R.dimen.listview_item_height))
+            .themedListRowBackground(pressed = pressed)
             .clickable(interactionSource = interactions, indication = null, onClick = smartisanClick(onClick))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = dimensionResource(R.dimen.listview_items_margin_left)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
