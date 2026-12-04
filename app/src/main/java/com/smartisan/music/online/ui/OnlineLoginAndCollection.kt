@@ -53,7 +53,8 @@ private val com.smartisan.music.online.OnlinePlaybackBridge.PlayMode.label: Stri
         com.smartisan.music.online.OnlinePlaybackBridge.PlayMode.LOOP -> "循环"
     }
 
-/** 播放一批在线曲目（经播放桥：stream→缓存→队列）。controller/context 由 Composable 层传入。 */
+/** 播放一批在线曲目（经播放桥：stream→缓存→队列）。controller/context 由 Composable 层传入。
+ *  [V153·点击播放失灵] 返回桥结果供 UI 出提示：controller 空 / 取流失败不再静默吞掉。 */
 internal suspend fun playTracks(
     tracks: List<OnlineTrack>,
     source: OnlineSource,
@@ -61,9 +62,9 @@ internal suspend fun playTracks(
     controller: androidx.media3.session.MediaController?,
     startIndex: Int = 0,
     mode: OnlinePlaybackBridge.PlayMode = OnlinePlaybackBridge.PlayMode.SEQUENTIAL,
-) {
-    if (controller == null) return
-    OnlinePlaybackBridge.play(
+): OnlineResult<Int> {
+    if (controller == null) return OnlineResult.Error("播放器未就绪，请稍后重试")
+    return OnlinePlaybackBridge.play(
         context = context.applicationContext,
         controller = controller,
         request = OnlinePlaybackBridge.PlayRequest(tracks, startIndex, source, mode),
@@ -95,7 +96,14 @@ internal fun LoginSheet(
         when (val r = source.qrKey()) {
             is OnlineResult.Success -> {
                 qrKey = r.data.key
-                qrBitmap = generateQr(r.data.qrContent)
+                val content = r.data.qrContent.ifEmpty { r.data.qrUrl }
+                val bmp = generateQr(content)
+                qrBitmap = bmp
+                if (bmp == null) {
+                    // [V153·二维码空白修复] 内容为空/编码失败时给出明确引导，不再留白框。
+                    message = "二维码生成失败，请用 Cookie 登录或稍后重试"
+                    return@LaunchedEffect
+                }
                 message = "请用 ${source.displayName} App 扫码"
                 // 轮询
                 while (true) {
@@ -111,9 +119,12 @@ internal fun LoginSheet(
                                 when (val again = source.qrKey()) {
                                     is OnlineResult.Success -> {
                                         qrKey = again.data.key
-                                        qrBitmap = generateQr(again.data.qrContent)
+                                        val againContent = again.data.qrContent.ifEmpty { again.data.qrUrl }
+                                        val againBmp = generateQr(againContent)
+                                        qrBitmap = againBmp
+                                        if (againBmp == null) message = "二维码生成失败，请用 Cookie 登录"
                                     }
-                                    else -> Unit
+                                    is OnlineResult.Error -> message = "刷新二维码失败：${again.reason}"
                                 }
                             }
                             else -> Unit // Pending
@@ -299,8 +310,12 @@ internal fun CollectionPage(
                     Button(
                         onClick = {
                             if (source != null && tracks.isNotEmpty()) {
-                                scope.launch { playTracks(tracks, source, context, controller, mode = playMode) }
-                                message = "已开始播放 ${tracks.size} 首（${playMode.label}）"
+                                scope.launch {
+                                    message = when (val r = playTracks(tracks, source, context, controller, mode = playMode)) {
+                                        is OnlineResult.Success -> "已开始播放 ${r.data} 首（${playMode.label}）"
+                                        is OnlineResult.Error -> "播放失败：${r.reason}"
+                                    }
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -333,7 +348,10 @@ internal fun CollectionPage(
                         if (source != null) {
                             scope.launch {
                                 val rest = tracks.drop(index + 1)
-                                playTracks(listOf(track) + rest, source, context, controller, mode = playMode)
+                                message = when (val r = playTracks(listOf(track) + rest, source, context, controller, mode = playMode)) {
+                                    is OnlineResult.Success -> "正在播放：${track.title}"
+                                    is OnlineResult.Error -> "播放失败：${r.reason}"
+                                }
                             }
                         }
                     },
