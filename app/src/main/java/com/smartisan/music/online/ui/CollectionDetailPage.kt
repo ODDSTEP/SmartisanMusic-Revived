@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -214,16 +215,24 @@ internal fun CollectionDetailPage(
             onPlay = {
                 if (tracks.isNotEmpty()) {
                     scope.launch {
-                        playTracks(tracks, source, context, controller, mode = PlayMode.SEQUENTIAL)
-                        onMessage("已开始播放 ${tracks.size} 首")
+                        onMessage(
+                            when (val r = playTracks(tracks, source, context, controller, mode = PlayMode.SEQUENTIAL)) {
+                                is OnlineResult.Success -> "已开始播放 ${r.data} 首"
+                                is OnlineResult.Error -> "播放失败：${r.reason}"
+                            }
+                        )
                     }
                 }
             },
             onShuffle = {
                 if (tracks.isNotEmpty()) {
                     scope.launch {
-                        playTracks(tracks, source, context, controller, mode = PlayMode.SHUFFLE)
-                        onMessage("已随机播放 ${tracks.size} 首")
+                        onMessage(
+                            when (val r = playTracks(tracks, source, context, controller, mode = PlayMode.SHUFFLE)) {
+                                is OnlineResult.Success -> "已随机播放 ${r.data} 首"
+                                is OnlineResult.Error -> "播放失败：${r.reason}"
+                            }
+                        )
                     }
                 }
             },
@@ -237,9 +246,15 @@ internal fun CollectionDetailPage(
                     item = OnlinePlaybackBridge.buildPlaceholderMediaItem(track),
                     onClick = {
                         scope.launch {
-                            playTracks(
-                                listOf(track) + tracks.drop(index + 1),
-                                source, context, controller, mode = PlayMode.SEQUENTIAL,
+                            onMessage("正在解析播放地址…")
+                            onMessage(
+                                when (val r = playTracks(
+                                    listOf(track) + tracks.drop(index + 1),
+                                    source, context, controller, mode = PlayMode.SEQUENTIAL,
+                                )) {
+                                    is OnlineResult.Success -> "正在播放：${track.title}"
+                                    is OnlineResult.Error -> "播放失败：${r.reason}（可试试 Cookie 登录或换一首）"
+                                }
                             )
                         }
                     },
@@ -277,7 +292,9 @@ internal fun CollectionDetailPage(
         visible = menuTrack != null,
         actions = onlineActions,
         onDismissRequest = { menuTrack = null },
-        modifier = Modifier,
+        // [V153·菜单被挡] 与 MusicAppShell 的外壳调用一致：必须 fillMaxSize + zIndex 抬到
+        // 播放栏/底栏之上，否则菜单面板被压在下面只露出标题。
+        modifier = Modifier.fillMaxSize().zIndex(6f),
     )
     // 更改收藏夹面板
     manageTrack?.let { t ->
@@ -299,34 +316,21 @@ internal fun CollectionDetailPage(
     }
 }
 
-/** [V152] 收藏夹内搜索框：只把关键字交给 collectionTracks 做夹内过滤，不触发本地搜索。 */
+/** [V153·复用现成胶囊搜索框] 用全局搜索同款 SearchField，只把关键字交给 collectionTracks 做夹内过滤。 */
 @Composable
 private fun OnlineCollectionSearchBar(
     keyword: String,
     onKeywordChange: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(keyword) }
-    Row(
+    Box(
         Modifier.fillMaxWidth()
             .padding(horizontal = dimensionResource(R.dimen.list_item_left_right_margin), vertical = 6.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.TextField(
+        com.smartisan.music.ui.search.SearchField(
             value = text,
             onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            placeholder = { BasicText(stringResource(R.string.online_search_in_collection)) },
-        )
-        androidx.compose.foundation.Image(
-            painter = com.smartisan.music.ui.components.rememberSmartisanDrawablePainter(R.drawable.search_btn_selector),
-            contentDescription = stringResource(R.string.online_search_in_collection),
-            modifier = Modifier
-                .padding(start = 8.dp)
-                .clickable(onClick = com.smartisan.music.ui.components.smartisanClick {
-                    onKeywordChange(text.trim())
-                })
-                .size(32.dp),
+            onSearch = { onKeywordChange(text.trim()) },
         )
     }
 }
