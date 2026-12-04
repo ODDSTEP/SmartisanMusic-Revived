@@ -489,10 +489,11 @@ private fun SearchTopBar(
     }
 }
 
+/** [V153·复用现成胶囊搜索框] 提为 internal 供在线收藏夹夹内搜索复用，视觉与全局搜索完全一致。 */
 @Composable
-private fun SearchField(
+internal fun SearchField(
     value: String,
-    focusRequester: FocusRequester,
+    focusRequester: FocusRequester = FocusRequester(),
     onValueChange: (String) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
