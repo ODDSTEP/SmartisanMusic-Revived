@@ -118,9 +118,22 @@ object PluginMarket {
         val req = okhttp3.Request.Builder().url(url).header("User-Agent", OnlineHttpClient.DEFAULT_UA).build()
         OnlineHttpClient.client.newCall(req).execute().use { resp ->
             if (resp.code !in 200..299) return null
-            resp.body?.bytes()
+            val bytes = resp.body?.bytes() ?: return null
+            // [V151] 插件 ZIP 合法性闸门：lazer 下载链接偶发返回 HTML 错误页/302 登录页，
+            // 旧代码把它当 ZIP 送去 installFromZip 导致"解析失败"。非 ZIP 魔数直接判下载失败。
+            if (!isZipBytes(bytes)) {
+                AppLog.w(TAG, "插件下载内容非 ZIP: $url (${bytes.size} bytes, head=${bytes.take(8)}）")
+                return null
+            }
+            bytes
         }
     }.getOrNull()
+
+    /** ZIP 本地文件头魔数 PK\x03\x04 / PK\x05\x06 / PK\x07\x08（可单测的纯逻辑）。 */
+    fun isZipBytes(bytes: ByteArray): Boolean =
+        bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() &&
+            (bytes[2] == 0x03.toByte() || bytes[2] == 0x05.toByte() || bytes[2] == 0x07.toByte()) &&
+            (bytes[3] == 0x04.toByte() || bytes[3] == 0x06.toByte() || bytes[3] == 0x08.toByte())
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
