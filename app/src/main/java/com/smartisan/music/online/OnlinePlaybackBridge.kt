@@ -42,6 +42,10 @@ object OnlinePlaybackBridge {
         onProgress: ((Int, Int) -> Unit)? = null, // (当前第几首, 总数)
     ): OnlineResult<Int> {
         if (request.tracks.isEmpty()) return OnlineResult.Error("空播放列表")
+        // [V158·可观测] 入队全链路打点：请求→逐首取流结果→最终入队数，grep `State{ op=在线入队` 复盘。
+        AppLog.state("OnlineBridge", "在线入队请求", "OnlinePlaybackBridge", mapOf(
+            "src" to request.source.sourceId, "tracks" to request.tracks.size, "mode" to request.mode.name,
+        ))
         val mediaItems = mutableListOf<MediaItem>()
         for ((i, track) in request.tracks.withIndex()) {
             onProgress?.invoke(i + 1, request.tracks.size)
@@ -52,6 +56,10 @@ object OnlinePlaybackBridge {
                 is OnlineResult.Error -> {
                     // 曲目自带稳定直链时兜底，否则跳过该首
                     if (!track.streamUrl.isNullOrEmpty()) track else {
+                        AppLog.state("OnlineBridge", "在线入队-取流失败跳过", "OnlinePlaybackBridge", mapOf(
+                            "src" to request.source.sourceId, "idx" to i, "trackId" to track.id,
+                            "reason" to streamed.reason,
+                        ))
                         AppLog.w(TAG, "跳过无法获取流的曲目: ${track.title} (${streamed.reason})")
                         continue
                     }
@@ -70,6 +78,10 @@ object OnlinePlaybackBridge {
             // 3. 构造 MediaItem
             mediaItems += buildMediaItem(ready, localUri)
         }
+        AppLog.state("OnlineBridge", "在线入队-取流汇总", "OnlinePlaybackBridge", mapOf(
+            "src" to request.source.sourceId, "请求" to request.tracks.size, "成功" to mediaItems.size,
+            "跳过" to (request.tracks.size - mediaItems.size),
+        ))
         if (mediaItems.isEmpty()) return OnlineResult.Error("没有可播放的曲目")
         val start = request.startIndex.coerceIn(0, mediaItems.lastIndex)
         controller.setMediaItems(mediaItems, start, 0L)
