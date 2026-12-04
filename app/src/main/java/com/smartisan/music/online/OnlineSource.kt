@@ -44,6 +44,8 @@ interface OnlineSource {
     suspend fun collectionTracks(
         collectionId: String,
         page: Int = 0,
+        /** [V152] 夹内搜索关键字（只在该在线收藏夹内过滤，不碰本地库）；空=不过滤。 */
+        keyword: String = "",
     ): OnlineResult<PageResult<OnlineTrack>>
 
     suspend fun favorites(page: Int = 0): OnlineResult<PageResult<OnlineTrack>>
