@@ -146,6 +146,7 @@ class PluginSource(
     override suspend fun collectionTracks(
         collectionId: String,
         page: Int,
+        keyword: String,
     ): OnlineResult<PageResult<OnlineTrack>> {
         val r = call("playlistSongs", mapOf("id" to collectionId, "limit" to 100, "offset" to page * 100)).clean()
         if (r is OnlineResult.Error) return OnlineResult.Error(r.reason)
