@@ -238,22 +238,51 @@ internal fun CollectionPage(
     var manageTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     var playMode by remember { mutableStateOf(com.smartisan.music.online.OnlinePlaybackBridge.PlayMode.SEQUENTIAL) }
     var siblings by remember { mutableStateOf<List<OnlineCollection>>(emptyList()) }
+    // [V152·分页] 上拉加载更多，解决"默认夹几万首只显示 20 首"
+    var page by remember { mutableStateOf(0) }
+    var hasMore by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
 
     LaunchedEffect(collection.id) {
         if (source == null) { message = "平台不可用"; return@LaunchedEffect }
-        when (val r = source.collectionTracks(collection.id, 0)) {
+        page = 0
+        hasMore = false
+        loading = true
+        when (val r = source.collectionTracks(collection.id, 0, "")) {
             is OnlineResult.Success -> {
                 tracks = r.data.items
+                hasMore = r.data.hasMore
                 message = if (tracks.isEmpty()) "该收藏夹为空" else ""
             }
             is OnlineResult.Error -> message = "加载失败：${r.reason}"
         }
+        loading = false
         // 底部固定切换栏：同一平台的其它收藏夹/歌单（登录态下）
         if (Capability.PLAYLISTS in source.capabilities) {
             when (val r = source.playlists(0)) {
                 is OnlineResult.Success -> siblings = r.data.items
                 is OnlineResult.Error -> Unit
             }
+        }
+    }
+
+    fun loadNextPage() {
+        if (loading || !hasMore || source == null) return
+        loading = true
+        val next = page + 1
+        scope.launch {
+            when (val r = source.collectionTracks(collection.id, next, "")) {
+                is OnlineResult.Success -> {
+                    if (r.data.items.isNotEmpty()) {
+                        val existing = tracks.map { it.id }.toSet()
+                        tracks = tracks + r.data.items.filterNot { it.id in existing }
+                        page = next
+                    }
+                    hasMore = r.data.hasMore && r.data.items.isNotEmpty()
+                }
+                else -> Unit
+            }
+            loading = false
         }
     }
 
@@ -309,6 +338,21 @@ internal fun CollectionPage(
                         }
                     },
                 )
+            }
+            // [V152] 上拉加载更多
+            if (hasMore) {
+                item {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        LaunchedEffect(Unit) { loadNextPage() }
+                        BasicText(
+                            if (loading) "加载中…" else "上拉加载更多",
+                            style = TextStyle(fontSize = 12.sp, color = androidx.compose.ui.res.colorResource(R.color.setting_item_summary_text_color)),
+                        )
+                    }
+                }
             }
             if (message.isNotEmpty()) item { OnlineHintText(message) }
         }
