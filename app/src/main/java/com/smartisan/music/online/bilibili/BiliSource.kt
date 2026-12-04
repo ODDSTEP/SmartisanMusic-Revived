@@ -43,7 +43,39 @@ class BiliSource(private val context: Context) : OnlineSource {
         private const val PASSPORT = "https://passport.bilibili.com"
         private const val REFERER = "https://www.bilibili.com"
         private const val CRED_KEY = "bili_cred"
+
+        // [V157·412根治] B站 WAF 要求访客指纹 Cookie（buvid3/buvid4），缺失直接回 HTTP 412。
+        // 匿名即可从 /x/frontend/finger/spi 获取，无需登录；内存缓存 12h，进程内复用。
+        @Volatile
+        private var visitorCookie: String = ""
+        private var visitorFetchedAtMs = 0L
+        private const val VISITOR_TTL_MS = 12L * 60 * 60 * 1000
     }
+
+    /**
+     * [V157] 确保拿到 B站访客指纹（buvid3/buvid4），写进内存缓存。
+     * 失败不阻塞主流程——只是这次请求可能仍被风控，下次会重试。
+     */
+    private suspend fun ensureVisitorCookie() {
+        if (visitorCookie.isNotEmpty() && System.currentTimeMillis() - visitorFetchedAtMs < VISITOR_TTL_MS) return
+        val resp = OnlineHttpClient.get("$API/x/frontend/finger/spi", referer = REFERER)
+        if (resp is OnlineResult.Success) {
+            runCatching {
+                val d = JSONObject(resp.data.body).optJSONObject("data") ?: return
+                val b3 = d.optString("b_3")
+                val b4 = d.optString("b_4")
+                if (b3.isNotEmpty() && b4.isNotEmpty()) {
+                    visitorCookie = "buvid3=$b3; buvid4=$b4"
+                    visitorFetchedAtMs = System.currentTimeMillis()
+                    AppLog.i(TAG, "访客指纹已更新")
+                }
+            }.onFailure { AppLog.w(TAG, "访客指纹解析失败: ${it.message}") }
+        }
+    }
+
+    /** 登录 Cookie + 访客指纹合并，供所有 B站请求的 Cookie 头使用。 */
+    private fun requestCookie(): String =
+        listOf(visitorCookie, loadCred()?.cookie.orEmpty()).filter { it.isNotBlank() }.joinToString("; ")
 
     // ---- 凭据（Cookie + mid） ----
     private data class Cred(val cookie: String, val mid: String, val nickname: String, val avatar: String)
@@ -66,24 +98,34 @@ class BiliSource(private val context: Context) : OnlineSource {
      * 旧代码只在 -403/-412 清缓存，导致 -400 一直用失效 salt → 搜索永远失败。
      * 这里统一：命中签名相关错误码时清 salt 重试一次（成本极低，且不改变正常路径）。
      */
-    private suspend fun signedGet(path: String, params: Map<String, String>): OnlineResult<JSONObject> {
-        val first = signedGetOnce(path, params)
+    private suspend fun signedGet(
+        path: String,
+        params: Map<String, String>,
+        referer: String = REFERER,
+    ): OnlineResult<JSONObject> {
+        val first = signedGetOnce(path, params, referer)
         if (first is OnlineResult.Error && isSignRelatedError(first.reason)) {
             BiliWbiSigner.invalidate()
-            return signedGetOnce(path, params)
+            return signedGetOnce(path, params, referer)
         }
         return first
     }
 
-    private suspend fun signedGetOnce(path: String, params: Map<String, String>): OnlineResult<JSONObject> {
+    private suspend fun signedGetOnce(
+        path: String,
+        params: Map<String, String>,
+        referer: String = REFERER,
+    ): OnlineResult<JSONObject> {
+        // [V157] WBI 签名 + 访客指纹双保险：签名防 -352、指纹防 HTTP 412。
+        ensureVisitorCookie()
         val signed = when (val r = BiliWbiSigner.sign(params)) {
             is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return OnlineResult.Error(r.reason)
         }
         val resp = when (val r = OnlineHttpClient.get(
             "$API$path?$signed",
-            referer = REFERER,
-            headers = listOf("Cookie: ${cookieHeader()}"),
+            referer = referer,
+            headers = listOf("Cookie: ${requestCookie()}"),
         )) {
             is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return OnlineResult.Error(r.reason)
@@ -96,9 +138,10 @@ class BiliSource(private val context: Context) : OnlineSource {
         listOf("-400", "-403", "-412", "-352").any { reason.contains(it) }
 
     private suspend fun plainGet(path: String, query: String = ""): OnlineResult<JSONObject> {
+        ensureVisitorCookie()
         val url = "$API$path" + if (query.isEmpty()) "" else "?$query"
         val resp = when (val r = OnlineHttpClient.get(
-            url, referer = REFERER, headers = listOf("Cookie: ${cookieHeader()}"),
+            url, referer = REFERER, headers = listOf("Cookie: ${requestCookie()}"),
         )) {
             is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return OnlineResult.Error(r.reason)
@@ -180,9 +223,12 @@ class BiliSource(private val context: Context) : OnlineSource {
         }
         runCatching {
             val j = JSONObject(resp.body)
-            if (j.optInt("code", -1) != 0) return@runCatching OnlineResult.Error("二维码获取失败")
+            val apiCode = j.optInt("code", -1)
+            AppLog.i(TAG, "qrKey 返回 code=$apiCode bodyLen=${resp.body.length}")
+            if (apiCode != 0) return@runCatching OnlineResult.Error("二维码获取失败(code=$apiCode)")
             val data = j.optJSONObject("data") ?: return@runCatching OnlineResult.Error("无二维码数据")
             val url = data.optString("url")
+            AppLog.i(TAG, "qrKey 成功: urlLen=${url.length} keyLen=${data.optString("qrcode_key").length}")
             OnlineResult.Success(QrSession(data.optString("qrcode_key"), url, url))
         }.getOrElse { OnlineResult.Error(it.message ?: "二维码失败") }
     }
@@ -196,7 +242,10 @@ class BiliSource(private val context: Context) : OnlineSource {
         }
         runCatching {
             val j = JSONObject(resp.body)
-            val data = j.optJSONObject("data") ?: return@runCatching OnlineResult.Error("轮询无数据")
+            val topCode = j.optInt("code", -1)
+            val data = j.optJSONObject("data") ?: return@runCatching OnlineResult.Error("轮询无数据(code=$topCode)")
+            // [V158·可观测] 轮询每次的业务 code 落盘：86101未扫/86090已扫待确认/86038过期/0成功。
+            AppLog.i(TAG, "qrCheck code=${data.optInt("code")} top=$topCode")
             when (data.optInt("code")) {
                 0 -> {
                     val url = data.optString("url")
@@ -373,19 +422,15 @@ class BiliSource(private val context: Context) : OnlineSource {
     override suspend fun stream(track: OnlineTrack): OnlineResult<OnlineTrack> = withContext(Dispatchers.IO) {
         val (bvid, cid) = parseId(track.id)
         if (bvid.isEmpty()) return@withContext OnlineResult.Error("无效视频 ID")
-        val query = if (cid.isNotEmpty()) {
-            "bvid=$bvid&cid=$cid&qn=80&fnval=4048&fnver=0&fourk=1"
-        } else {
-            "bvid=$bvid&qn=80&fnval=4048&fnver=0&fourk=1"
-        }
-        val resp = when (val r = OnlineHttpClient.get(
-            "$API/x/player/playurl?$query", referer = REFERER,
-            headers = listOf("Cookie: ${cookieHeader()}"),
-        )) {
-            is OnlineResult.Success -> r.data
-            is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
-        }
-        val data = when (val r = parseBiliBody(resp.body)) {
+        // [V157·412根治] playurl 改走 WBI 签名（signedGet 内含访客指纹+失效重试），
+        // 旧代码用裸 GET 无 w_rid/wts + 无 buvid → B站 WAF 直接 HTTP 412，收藏夹曲目全被跳过。
+        val params = mutableMapOf(
+            "bvid" to bvid, "qn" to "80", "fnval" to "4048", "fnver" to "0", "fourk" to "1",
+        )
+        if (cid.isNotEmpty()) params["cid"] = cid
+        // Referer 精确到视频页（WAF 校验 Referer 与目标视频一致，只到主域部分环境回 412）
+        val videoReferer = "$REFERER/video/$bvid"
+        val data = when (val r = signedGet("/x/player/playurl", params, referer = videoReferer)) {
             is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
         }
@@ -421,10 +466,11 @@ class BiliSource(private val context: Context) : OnlineSource {
         }
         if (url.isEmpty()) return@withContext OnlineResult.Error("无可用音频流（可能需要大会员）")
         if (url.startsWith("//")) url = "https:$url"
+        // [V157] 音频流下载的 Referer 同样精确到视频页，避免 CDN 防盗链二次 412。
         OnlineResult.Success(
             track.copy(
                 streamUrl = url,
-                headers = listOf("Referer: $REFERER", "User-Agent: ${OnlineHttpClient.DEFAULT_UA}"),
+                headers = listOf("Referer: $videoReferer", "User-Agent: ${OnlineHttpClient.DEFAULT_UA}"),
             ),
         )
     }
@@ -520,7 +566,15 @@ class BiliSource(private val context: Context) : OnlineSource {
         val ids = mutableListOf<String>()
         for (i in 0 until arr.length()) {
             val f = arr.optJSONObject(i) ?: continue
-            if (f.optInt("fav_state") == 1) ids += f.optLong("media_id").toString()
+            if (f.optInt("fav_state") != 1) continue
+            // [V156·默认勾选根治] playlists() 用 created/list-all 的 "id"(mlid) 作 collection.id，
+            // 而本接口带 rid/type 时既有 "id" 也有 "media_id"。旧代码只收 media_id，
+            // 若两者口径不同，FavoriteManagerSheet 里 `col.id in checked` 永远 false →
+            // 打开收藏夹面板时当前所在夹一个都不勾（用户实测图2）。两种 id 都收，UI 侧交集匹配即稳。
+            val mlid = f.optLong("id").takeIf { it > 0 }?.toString()
+            val mid = f.optLong("media_id").takeIf { it > 0 }?.toString()
+            mlid?.let { if (it !in ids) ids += it }
+            mid?.let { if (it !in ids) ids += it }
         }
         OnlineResult.Success(FavoriteState(ids))
     }
