@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 在线平台图标·spotube·常态（底栏同款灰 #D0D0D0） -->
+<!-- 在线平台图标·spotube·常态（底栏同款灰） · Spotify 官方声波：圆环 + 三条弧形声波 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="36dp"
     android:height="36dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group android:scaleX="2.7" android:scaleY="2.7" android:translateX="13.5" android:translateY="13.5">
-        <path android:fillColor="@android:color/transparent" android:strokeColor="#D0D0D0" android:strokeWidth="2.4"
-            android:pathData="M20,5 A15,15 0 1 1 20,35 A15,15 0 1 1 20,5 Z" />
-        <path android:fillColor="@android:color/transparent" android:strokeColor="#D0D0D0" android:strokeWidth="2"
-            android:pathData="M14,16 Q20,13 26,16 M13,21 Q20,17 27,21" />
-        <path android:fillColor="#D0D0D0" android:pathData="M20,24 A2.2,2.2 0 1 1 20,28.4 A2.2,2.2 0 1 1 20,24 Z" />
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#D0D0D0" android:strokeWidth="2.6" android:pathData="M20,4 A16,16 0 1,1 20,36 A16,16 0 1,1 20,4 Z" />
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#D0D0D0" android:strokeWidth="2.4" android:pathData="M10,14 Q20,10 30,13" />
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#D0D0D0" android:strokeWidth="2.1" android:pathData="M11.5,20 Q20,17 28.5,19.5" />
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#D0D0D0" android:strokeWidth="1.8" android:pathData="M13,26 Q20,23.5 27,25" />
     </group>
 </vector>
