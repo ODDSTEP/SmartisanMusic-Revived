@@ -35,6 +35,8 @@ internal fun OnlineAccountsSection() {
     val sources by SourceRegistry.sources.collectAsState(initial = emptyList())
     var loginStates by remember { mutableStateOf<Map<String, LoginState>>(emptyMap()) }
     var loginSourceId by remember { mutableStateOf<String?>(null) }
+    // [V153·登出二次确认] 已登录行点击不再直接 logout，先弹确认框，避免误触掉登录态。
+    var confirmLogout by remember { mutableStateOf<OnlineSource?>(null) }
 
     LaunchedEffect(sources.map { it.sourceId }) {
         val states = mutableMapOf<String, LoginState>()
@@ -70,12 +72,7 @@ internal fun OnlineAccountsSection() {
                 null,
                 enabled = canLogin || loggedIn,
                 onClick = smartisanClick(if (loggedIn) {
-                    {
-                        scope.launch {
-                            source.logout()
-                            loginStates = loginStates + (source.sourceId to LoginState(false))
-                        }
-                    }
+                    { confirmLogout = source }
                 } else {
                     { loginSourceId = source.sourceId }
                 }),
@@ -87,6 +84,27 @@ internal fun OnlineAccountsSection() {
                 arrow = canLogin || loggedIn,
             )
         }
+    }
+
+    // [V153·登出二次确认] 复用插件卸载同款 AlertDialog，杜绝误触掉线。
+    confirmLogout?.let { source ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmLogout = null },
+            title = { BasicText("退出登录") },
+            text = { BasicText("确定退出「${source.displayName}」？退出后需重新扫码或粘贴 Cookie 登录。") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    scope.launch {
+                        source.logout()
+                        loginStates = loginStates + (source.sourceId to LoginState(false))
+                    }
+                    confirmLogout = null
+                }) { BasicText("退出") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmLogout = null }) { BasicText("取消") }
+            },
+        )
     }
 
     loginSourceId?.let { id ->
