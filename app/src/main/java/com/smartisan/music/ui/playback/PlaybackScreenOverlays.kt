@@ -29,6 +29,12 @@ internal fun PlaybackMoreActionOverlays(
     onDismissMorePanel: () -> Unit,
     onSleepTimerDismiss: () -> Unit,
     onSleepTimerDurationSelected: (Long) -> Unit,
+    // [V152·大播放页在线专用菜单]
+    onlineMode: Boolean = false,
+    onOnlineAddNext: () -> Unit = {},
+    onOnlineChangeCollection: () -> Unit = {},
+    onOnlineCancelFavorite: () -> Unit = {},
+    onOnlineViewArtist: () -> Unit = {},
 ) {
     PlaybackMoreActionsOverlay(
         visible = showMorePanel,
@@ -38,6 +44,7 @@ internal fun PlaybackMoreActionOverlays(
         sleepTimerActive = sleepTimerActive,
         addToPlaylistEnabled = addToPlaylistEnabled,
         shareEnabled = shareEnabled,
+        onlineMode = onlineMode,
         callbacks =
             PlaybackMoreActionCallbacks(
                 onAddToPlaylistClick = onAddToPlaylistClick,
@@ -49,6 +56,10 @@ internal fun PlaybackMoreActionOverlays(
                 onScratchToggle = onScratchToggle,
                 onDeleteClick = onDeleteClick,
                 onDismissRequest = onDismissMorePanel,
+                onOnlineAddNext = onOnlineAddNext,
+                onOnlineChangeCollection = onOnlineChangeCollection,
+                onOnlineCancelFavorite = onOnlineCancelFavorite,
+                onOnlineViewArtist = onOnlineViewArtist,
             ),
         modifier = Modifier.fillMaxSize().zIndex(8f),
     )
