@@ -56,8 +56,13 @@ import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.components.smartisanStateColor
 import com.smartisan.music.ui.components.smartisanTextSize
 import com.smartisan.music.ui.library.libraryTexture
+import com.smartisan.music.ui.settings.RowShape
+import com.smartisan.music.ui.settings.SettingsRow
 import com.smartisan.music.ui.theme.monetSurfaceContainer
 import kotlinx.coroutines.launch
+
+/** [V159] 原生源仓库：4 平台源 ZIP + catalog.json 的托管地（区别于 App 本体源码主仓库）。 */
+internal const val SOURCE_REPO_URL = "https://github.com/ODDSTEP/chuizi-music-sources"
 
 /**
  * [在线音乐] 在线音乐全屏页。
@@ -144,36 +149,95 @@ private fun PlatformListPage(
     onOpenSource: (String) -> Unit,
     onOpenMarket: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sources by SourceRegistry.sources.collectAsState(initial = emptyList())
+    // [V155·列表UI抄现成] 完全复用设置页标准白卡行（SettingsRow/RowShape/StandardRowValue）。
+    // [V156·原生源/插件源分组] 用户反馈"只有 Lazer 插件源、找不到原生源入口"。按架构铁律把两类
+    // 来源分开列：原生源（本项目 GitHub 仓库内置）=isNativeSource；插件源（Lazer 市场安装）=其余。
+    // 并补「原生源仓库」入口，直达本项目 GitHub Releases 查看/下载内置源随包版本。
+    val nativeSources = remember(sources) { sources.filter(SourceRegistry::isNativeSource) }
+    val pluginSources = remember(sources) { sources.filterNot(SourceRegistry::isNativeSource) }
     Column(Modifier.fillMaxSize()) {
         OnlineTitleBar(title = stringResource(R.string.online_music), onBack = onBack)
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f).libraryTexture(pageDeep = true),
         ) {
-            item { OnlineSectionHeader(stringResource(R.string.online_music)) }
-            itemsIndexed(sources, key = { _, s -> s.sourceId }) { _, source ->
-                OnlineRow(
-                    iconRes = platformIconFor(source.sourceId),
-                    label = source.displayName,
-                    value = capabilitySummary(source),
-                    onClick = { onOpenSource(source.sourceId) },
-                )
+            item { OnlineSectionHeader("原生源 · 本项目 GitHub 仓库") }
+            itemsIndexed(nativeSources, key = { _, s -> s.sourceId }) { index, source ->
+                val src = remember { MutableInteractionSource() }
+                SettingsRow(
+                    R.string.online_music,
+                    null,
+                    RowShape.at(index, nativeSources.size),
+                    true,
+                    src,
+                    Modifier.clickable(src, null, onClick = smartisanClick({ onOpenSource(source.sourceId) })),
+                    titleText = source.displayName,
+                ) {
+                    StandardRowValue(capabilitySummary(source), arrow = true)
+                }
+            }
+            // [V156·原生源入口] 直达本项目 GitHub Releases——原生源随 App 内置、在此可查证来源与版本。
+            item {
+                val repo = remember { MutableInteractionSource() }
+                SettingsRow(
+                    R.string.online_music,
+                    null,
+                    RowShape.Single,
+                    true,
+                    repo,
+                    Modifier.clickable(repo, null, onClick = smartisanClick {
+                        // [V159·修正] 原生源仓库应指向 chuizi-music-sources（4平台源 ZIP + catalog），
+                        // 旧代码误指主仓库 SmartisanMusic-Revived（那是 App 本体源码，不是源市场）。
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(SOURCE_REPO_URL),
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }),
+                    titleText = "原生源仓库（GitHub）",
+                ) {
+                    StandardRowValue("查看/下载", arrow = true)
+                }
             }
             item {
                 Spacer(Modifier.height(16.dp))
-                OnlineSectionHeader("插件")
-                OnlineRow(
-                    iconRes = R.drawable.morepage_playlist_selector,
-                    label = "插件市场",
-                    value = "Lazer 官方",
-                    onClick = onOpenMarket,
-                )
+                OnlineSectionHeader("插件源 · Lazer 社区市场")
+            }
+            itemsIndexed(pluginSources, key = { _, s -> s.sourceId }) { index, source ->
+                val src = remember { MutableInteractionSource() }
+                SettingsRow(
+                    R.string.online_music,
+                    null,
+                    RowShape.at(index, pluginSources.size + 1),
+                    true,
+                    src,
+                    Modifier.clickable(src, null, onClick = smartisanClick({ onOpenSource(source.sourceId) })),
+                    titleText = source.displayName,
+                ) {
+                    StandardRowValue(capabilitySummary(source), arrow = true)
+                }
+            }
+            item {
+                val market = remember { MutableInteractionSource() }
+                SettingsRow(
+                    R.string.online_music,
+                    null,
+                    RowShape.at(pluginSources.size, pluginSources.size + 1),
+                    true,
+                    market,
+                    Modifier.clickable(market, null, onClick = smartisanClick(onOpenMarket)),
+                    titleText = "插件市场",
+                ) {
+                    StandardRowValue("Lazer 官方", arrow = true)
+                }
             }
             item {
                 Spacer(Modifier.height(16.dp))
                 OnlineHintText(
                     "在线音乐为实验功能：登录与播放依赖第三方接口，版权/会员权益以平台为准。" +
-                        "账号凭据仅保存在本机，不上传。插件来自 Lazer 社区市场，安装前校验 SHA-256。",
+                        "账号凭据仅保存在本机，不上传。原生源随 App 内置、来自本项目 GitHub 仓库；" +
+                        "插件来自 Lazer 社区市场，安装前校验 SHA-256。",
                 )
             }
         }
