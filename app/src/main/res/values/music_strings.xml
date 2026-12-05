@@ -22,6 +22,10 @@
     <string name="transcode_cache">转码缓存</string>
     <string name="transcode_cache_clear_confirm">确认清理转码缓存？</string>
     <string name="transcode_cache_cleared">转码缓存已清理</string>
+    <!-- [V163] 日志缓存：显示当前运行日志占用，二次确认后清空 -->
+    <string name="log_cache">日志缓存</string>
+    <string name="log_cache_clear_confirm">确认清除全部运行日志？清除后当前日志将立即释放，此操作不可恢复。</string>
+    <string name="log_cache_cleared">日志缓存已清除</string>
     <string name="all_files_access_title">开启「所有文件访问」</string>
     <string name="all_files_access_message">DSD（DFF/DSF）、DTS、WavPack 等格式不被系统归类为音频，需要「所有文件访问」权限才能读取并播放。开启后回到应用即可生效。</string>
     <string name="all_files_access_go">去开启</string>
@@ -210,4 +214,28 @@
     <string name="notification_action_favorite">喜欢</string>
     <string name="notification_action_unfavorite">取消喜欢</string>
     <string name="notification_progress">%1$s / %2$s</string>
+
+    <!-- V165 歌词挂载/嵌入 -->
+    <string name="lyrics_manage">设置歌词</string>
+    <string name="lyrics_manage_title">歌词设置</string>
+    <string name="lyrics_manage_source">歌词来源</string>
+    <string name="lyrics_manage_source_none">未检测到歌词</string>
+    <string name="lyrics_manage_source_embedded">歌曲文件内嵌歌词</string>
+    <string name="lyrics_manage_source_mounted">已挂载的歌词</string>
+    <string name="lyrics_manage_import">从文件导入</string>
+    <string name="lyrics_manage_paste">粘贴或编辑歌词</string>
+    <string name="lyrics_manage_import_hint">选择 .lrc / .txt 歌词文件，或直接粘贴歌词文本</string>
+    <string name="lyrics_manage_mount">挂载到本应用</string>
+    <string name="lyrics_manage_embed">嵌入歌曲文件</string>
+    <string name="lyrics_manage_remove">移除挂载</string>
+    <string name="lyrics_manage_embed_confirm">把歌词写入歌曲文件？</string>
+    <string name="lyrics_manage_embed_desc">写入后换任何音乐播放器打开这首歌都能读到歌词，会修改原文件。</string>
+    <string name="lyrics_manage_remove_confirm">移除已挂载的歌词？</string>
+    <string name="lyrics_manage_mounted_ok">歌词已挂载，立即生效</string>
+    <string name="lyrics_manage_embed_ok">歌词已嵌入歌曲文件</string>
+    <string name="lyrics_manage_removed_ok">已移除挂载歌词</string>
+    <string name="lyrics_manage_failed">操作失败：%1$s</string>
+    <string name="lyrics_manage_no_text">歌词内容为空</string>
+    <string name="lyrics_manage_unsupported">此格式无法写入文件，请用「挂载到本应用」</string>
+    <string name="lyrics_manage_read_file_failed">读取歌词文件失败</string>
 </resources>
