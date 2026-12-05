@@ -21,7 +21,7 @@ Smartisan Music is one of the clearest expressions of that idea. Its turntable, 
 
 Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as its visual and interaction reference and rebuilds it with a modern Android stack. The interface is built entirely with Jetpack Compose and custom Smartisan components, preserving the original drawables, NinePatch assets, selectors, visual language, and layout proportions. Media scanning, background playback, queues, favorites, playlists, and persistence are rebuilt entirely on public Android APIs. The app reads and plays audio stored on the device and contains no built-in content catalog, account system, or media distribution service.
 
-> **Current version: 1.4.44 (versionCode 108)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases).
+> **Current version: 1.4.56 (versionCode 120)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats); development history: [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history).
 >
 > This project was forked from an open-source reference project (whose release was **0.3.0**). Two documents describe "how we differ from upstream" from different angles — please don't confuse them:
 > - **[EVOLUTION.md](EVOLUTION.md)** — our **evolution / net additions since upstream 0.3.0**: what we built on top of that starting point (hi-res audio stack, USB DAC exclusivity, DSD/BASS transcoding, diagnostics module, metadata governance, etc.).
@@ -59,10 +59,11 @@ Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as i
 - Sleep timer and system music volume control
 - External audio opening, audio-file sharing, and MediaStore-backed media deletion
 - Custom artist separators, bottom-navigation order and pinned items, and switchable app icons
+- "Settings → Support developer" shows reproducible development statistics, seeded from bundled data and refreshed from a public repository on demand (no user data is collected or uploaded)
 
 ## Local media and permissions
 
-The final app manifest does not contain the `INTERNET` permission. The app does not depend on a network connection and does not upload songs, artwork, lyrics, or library metadata.
+Playback and library functions are fully offline: no songs, artwork, lyrics or library metadata are ever uploaded, and scanning, playback, lyrics, effects and USB exclusivity do not need a network. The only network access is the "Settings → Support developer" page reading a **public development-stats JSON**; no request is made while that page is closed, and failures fall back to bundled data. The manifest therefore includes `INTERNET` (since 1.4.56), but the app collects no user data, has no accounts, analytics or telemetry.
 
 - Android 13 and later use `READ_MEDIA_AUDIO` to read device audio. Android 8.1 through Android 12 use the version-limited `READ_EXTERNAL_STORAGE` permission.
 - `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is used only to keep user-initiated playback and its media notification active in the background.
@@ -127,6 +128,30 @@ This project is licensed under [GPL-3.0](LICENSE). Third-party artwork (original
 Thanks to [People-11](https://github.com/People-11/) for [SmartisanOS_APP_Port](https://github.com/People-11/SmartisanOS_APP_Port/). This project used its `Music_8.1.0.apk` as a reverse-engineering reference for original resources, page hierarchy, visual details, animation timing, and interaction behavior.
 
 People-11's work allows the original app to continue running on non-Smartisan devices. This project instead rebuilds media scanning, playback services, the library, queues, and persistence, using modern public Android APIs for system integration while preserving the original design language.
+
+Implementation and debugging also drew on the following open-source projects and public references (each remains under its own license):
+
+**Original resources and reference**
+
+- [SmartisanOS_APP_Port](https://github.com/People-11/SmartisanOS_APP_Port) (People-11) — original `Music_8.1.0.apk` for reverse-engineering resources, hierarchy, visuals and animation timing.
+
+**Audio chain and USB DAC (ideas only; implementation is our own)**
+
+- [yuHIFI](https://github.com/jasyu666/yuHIFI) — Android bit-perfect USB player; its "do not trust device-reported capabilities, verify by readback" finding shaped our DAC capability probe and false-positive guard.
+- [sylvakru's USB DAC adaptation guide](https://github.com/7tattoo/sylvakru/blob/main/docs/dac-adaptation-guide.md) — exclusivity / DoP / Native DSD and the `readbackVerified` criterion.
+- [libsamplerate](https://github.com/libsndfile/libsamplerate) — resampling reference; version 0.2.2 source is vendored at `app/src/main/cpp/truesample/third_party/libsamplerate/` under its BSD license.
+- [androidx/media](https://github.com/androidx/media) — upstream of Media3 / ExoPlayer; issue #3407 (`hasPendingData()` stuck false after position wrap) drove our frame-count fix.
+
+**Online source compatibility**
+
+- [Lazer](https://github.com/Sunrise-codes/Lazer) — reference for Bilibili favorites / online-source plugin behavior; the community plugin page stays Lazer-compatible while native sources ship as bundled Kotlin.
+
+**UI / color / testing**
+
+- [md3e-frontend accessibility notes](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) — reference for the dark-mode contrast and color consistency spec.
+- [Roborazzi](https://github.com/takahirom/roborazzi) — renders the UI preview images on the JVM (Robolectric Native Graphics).
+
+These projects are used under their respective licenses; the app code is an independent implementation (with the explicitly vendored libsamplerate, whose BSD notice is retained).
 
 ## Disclaimer
 
