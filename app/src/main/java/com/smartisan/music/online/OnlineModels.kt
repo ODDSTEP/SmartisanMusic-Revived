@@ -19,6 +19,9 @@ data class OnlineTrack(
     val sourceId: String,
     /** 可选：直接可播的 URL（已有稳定直链时填，省一次 stream 调用）。 */
     val streamUrl: String? = null,
+    /** [V167] 备用流地址（B站 dash.audio[].backup_url 的其它 CDN 节点）。
+     * 主节点 403/连接失败时 OnlineStreamCache 逐个切换，根治 mcdn:8082 不可达。 */
+    val backupStreamUrls: List<String> = emptyList(),
     /** 播放该曲目需要的 HTTP 请求头（B站需要 Referer）。
      * 形如 ["Referer: https://www.bilibili.com", "User-Agent: ..."]。 */
     val headers: List<String> = emptyList(),
