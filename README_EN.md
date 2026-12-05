@@ -40,6 +40,7 @@ Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as i
 - **Richer library actions**: Multi-select, swipe actions, playlist insertion, audio-file sharing, and version-appropriate MediaStore deletion authorization are supported. Audio can also be opened directly from file managers and other apps.
 - **Android 8.1 and later support**: Separate compatibility paths cover legacy and scoped storage, system bars, gesture navigation, display cutouts, WindowInsets, and standard back handling without replacing the original visual language.
 - **Modern data architecture**: Room, DataStore, Coroutines, and StateFlow manage the library, favorites, playlists, settings, and playback state without private Smartisan OS services or system-signature capabilities.
+- **New online music**: The original is a purely local player. This project adds bundled Bilibili and NetEase native sources, QR-code and Cookie login, online search, playlists and favorites, timed subtitle lyrics, an online playback bridge with stream caching, and a Lazer-compatible community plugin market (see "Online music" below).
 - **Removed legacy baggage**: Business code is written in Kotlin and retains only the resources and public APIs required by the current implementation. The original background services, databases, and settings migrations are not carried forward.
 - **Theme selection**: Supports system-following, light, and dark modes through a Compose page that reproduces the existing radio-style settings layout. Visuals remain resource-driven through `values-night` and same-name `drawable-night` variants. The original 8.1.0 had no dark mode, so the night visuals are this project's own design: the charcoal palette comes from the sibling Smartisan Weather revival (page `#25282D`, title bar `#292C31`, cards `#34373C`), and the night bitmaps are generated from the original assets by `tools/generate_night_drawables.py` (proportional darkening or white-out with alpha and nine-patch markers preserved; safe to re-run). The red and blue brand accents are shared by both themes.
 
@@ -60,13 +61,29 @@ Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as i
 - External audio opening, audio-file sharing, and MediaStore-backed media deletion
 - Custom artist separators, bottom-navigation order and pinned items, and switchable app icons
 - "Settings → Support developer" shows reproducible development statistics, seeded from bundled data and refreshed from a public repository on demand (no user data is collected or uploaded)
+- **Online music** (see dedicated section): bundled Bilibili and NetEase native sources, QR-code or Cookie login, online search, playlists and favorites, timed subtitle lyrics, add-to-queue playback, plus a Lazer-compatible community plugin market
+
+## Online music
+
+Beyond local playback, the app offers full **online music** capabilities, entered from "More → Online music". Native sources (Bilibili, NetEase) are written in Kotlin and ship with the app — no download from a market is needed. A Lazer-compatible community Lua plugin market is also available.
+
+- **Two native sources**: Bilibili and NetEase Cloud Music, both with search, QR-code login (or Cookie paste), playlists, favorites, online streaming, and favorites management (add / edit / delete).
+- **Timed subtitle lyrics**: when playing a Bilibili video, its subtitle `from` timestamps are converted to `[mm:ss.xx]` and highlighted line-by-line on the full player, matching Bilibili's "listen to video" feature; videos without subtitles still play, just without lyrics.
+- **Online lyrics pipeline**: online tracks automatically resolve their source to fetch lyrics, sharing the same line-by-line / word-by-word renderer as embedded local lyrics.
+- **Online playback bridge**: concurrent stream fetching with order-preserving mapping, stale-request dropping, explicit errors instead of silently skipping songs, and in-place replacement when adding to the queue — fixes "tap A, play B" and "added to queue but queue is empty".
+- **Stream cache**: online audio streams are cached on disk so repeat plays don't re-fetch.
+- **Plugin market**: lists Lazer-compatible community Lua plugins; native source code can be viewed in-app through `SourceRepoPage`'s embedded WebView instead of an external browser.
+- **Online accounts**: QR-code login (zxing-generated with polling) or Cookie paste; credentials are stored locally only and never uploaded.
+
+> Online sources depend on third-party public APIs and can be affected by platform risk controls and network conditions. With no account and rate-limited APIs in the sandbox, there was no real-device online playback verification this round; actual behavior is subject to user on-device feedback. The app bundles no music content.
 
 ## Local media and permissions
 
-Playback and library functions are fully offline: no songs, artwork, lyrics or library metadata are ever uploaded, and scanning, playback, lyrics, effects and USB exclusivity do not need a network. The only network access is the "Settings → Support developer" page reading a **public development-stats JSON**; no request is made while that page is closed, and failures fall back to bundled data. The manifest therefore includes `INTERNET` (since 1.4.56), but the app collects no user data, has no accounts, analytics or telemetry.
+**Local playback and library functions are fully offline**: no songs, artwork, lyrics or library metadata are ever uploaded, and scanning, playback, lyrics, effects and USB exclusivity do not need a network. Only two features need network access, both user-initiated: ① the "Online music" page when using online sources / plugins, and ② the "Settings → Support developer" page reading a **public development-stats JSON** (falling back to bundled data on failure). The app collects no user data, has no accounts, analytics or telemetry; online login credentials are stored locally only. The manifest includes `INTERNET` since 1.4.56.
 
 - Android 13 and later use `READ_MEDIA_AUDIO` to read device audio. Android 8.1 through Android 12 use the version-limited `READ_EXTERNAL_STORAGE` permission.
 - `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is used only to keep user-initiated playback and its media notification active in the background.
+- `INTERNET` is used only for the two features above; no network request is made while those pages are closed.
 - `MODIFY_AUDIO_SETTINGS` supports playback effects and system music volume control, while `VIBRATE` provides interaction feedback.
 - For song deletion, Android 11 and later use the system batch confirmation flow, while Android 10 grants access per file. Android 8.1 and Android 9 request `WRITE_EXTERNAL_STORAGE` only after the user confirms deletion, then delete through MediaStore.
 - The app does not request modify-system-settings, location, camera, microphone, contacts, SMS, overlay, or accessibility permissions.
@@ -91,8 +108,9 @@ Album artwork, artist information, and music content visible in screenshots rema
 | Language | Kotlin `2.4.0` |
 | UI | Jetpack Compose, custom Smartisan components, Drawable / NinePatch rendering |
 | Playback | Media3 `1.10.1`, ExoPlayer, MediaLibraryService, MediaSession |
-| State | Lifecycle, StateFlow, Coroutines |
+| State | Lifecycle, StateFlow, Coroutines, Hilt `2.61` (dependency injection) |
 | Storage | Room `2.8.4`, DataStore `1.2.1`, MediaStore |
+| Online sources | OkHttp `4.12.0`, zxing `3.5.3` (QR login), LuaJ `3.0.1` (Lazer-compatible plugin runtime) |
 | SDK | `minSdk 27` / `targetSdk 36` / `compileSdk 37` |
 
 See [UI architecture](docs/ui-architecture.md) for package boundaries, shared components, and state ownership.
