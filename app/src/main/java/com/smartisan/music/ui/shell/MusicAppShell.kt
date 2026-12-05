@@ -134,12 +134,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class TrackActionSource {
-    Library,
-    Loved,
-    Playlist,
-}
-
 @Composable
 fun MusicAppShell(
     modifier: Modifier = Modifier,
@@ -269,7 +263,8 @@ private fun MusicAppShellContent(
     var moreSettingsPageActive by remember { mutableStateOf(false) }
     var navigationEditorVisible by remember { mutableStateOf(false) }
     // [1.4.47·平台底栏固定项] 导航编辑器内在线平台的勾选草稿。
-    var draftDockedSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // [V167] Set→List：顺序即底栏上的排列顺序，支持长按拖拽与本地项互换位置。
+    var draftDockedSourceIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var navigationLayoutInitialized by remember { mutableStateOf(false) }
     var navigationStateRestored by remember { mutableStateOf(false) }
 
@@ -887,12 +882,8 @@ private fun MusicAppShellContent(
     val bottomNavigationHeight =
         dimensionResource(R.dimen.realtabcontent_margin_bottom) +
             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val realTabContentBottomMargin =
-        if (playbackBarComposed) {
-            bottomNavigationHeight
-        } else {
-            bottomNavigationHeight
-        }
+    // [审计整改·阶段一#5] 旧 if/else 两分支同值，简化为直接赋值（行为不变）。
+    val realTabContentBottomMargin = bottomNavigationHeight
     val playbackBarOverlayHeight = if (playbackBarComposed) playbackBarHeight else 0.dp
     val hideBottomChrome = currentDestination == MusicDestination.More && moreSettingsPageActive
 
@@ -1141,12 +1132,7 @@ private fun MusicAppShellContent(
                                 }
                                 // [v18·#114] 开关从关→开立即试听一次爆豆音，让用户确认生效。
                                 if (enabled) {
-                                    com.smartisan.music.ui.playback.playPopcornPreview(context)
-                                }
-                            },
-                            onAudioFxEnabledChange = { enabled ->
-                                scope.launch {
-                                    playbackSettingsStore.setAudioFxEnabled(enabled)
+                                    com.smartisan.music.playback.playPopcornPreview(context)
                                 }
                             },
                             onAudioFxPresetChange = { preset ->
@@ -1337,7 +1323,7 @@ private fun MusicAppShellContent(
                     },
                     onEditRequested = {
                         if (!playlistAddModeActive) {
-                            draftDockedSourceIds = dockedSourceIds.toSet()
+                            draftDockedSourceIds = dockedSourceIds.toList()
                             navigationEditorVisible = true
                         }
                     },
@@ -1734,11 +1720,13 @@ private fun MusicAppShellContent(
             draftDockedSourceIds = draftDockedSourceIds,
             onDockToggle = { sourceId, checked ->
                 draftDockedSourceIds = if (checked) {
-                    draftDockedSourceIds + sourceId
+                    if (sourceId in draftDockedSourceIds) draftDockedSourceIds else draftDockedSourceIds + sourceId
                 } else {
                     draftDockedSourceIds - sourceId
                 }
             },
+            // [V167] 在线平台项长按拖拽重排：顺序即底栏显示顺序。
+            onDockReorder = { newOrder -> draftDockedSourceIds = newOrder },
         )
         // —— 浮层栈最末尾：选择操作菜单 + 歌曲信息 ——
         // 组合顺序最后 = BackHandler 最后注册 = 返回键最高优先级（先关菜单再退页面）
@@ -1778,14 +1766,3 @@ private val DestinationsWithOwnedTitleBar =
         MusicDestination.Folder,
     )
 
-private fun List<MediaItem>.withRatingOverrides(
-    ratingOverrides: Map<String, Int>
-): List<MediaItem> {
-    if (isEmpty() || ratingOverrides.isEmpty()) {
-        return this
-    }
-    return map { item ->
-        val score = ratingOverrides[item.mediaId] ?: return@map item
-        item.withPlaybackRating(score)
-    }
-}
