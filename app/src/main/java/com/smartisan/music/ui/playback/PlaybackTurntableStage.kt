@@ -76,6 +76,7 @@ internal fun PlaybackVisualStage(
     durationMs: Long,
     scratchEnabled: Boolean,
     hidePlayerAxisEnabled: Boolean,
+    moreIconAsLyrics: Boolean,
     albumArtwork: ImageBitmap?,
     keepLyricsScreenAwake: Boolean,
     embeddedLyrics: EmbeddedLyrics?,
@@ -130,9 +131,13 @@ internal fun PlaybackVisualStage(
                     .height(turntableWidth * PlaybackVisualStageHeightToWidthRatio)
         ) {
             PressedDrawableButton(
-                normalRes = R.drawable.more_btn,
-                pressedRes = R.drawable.more_btn_down,
-                contentDescription = stringResource(R.string.player_more_actions),
+                // [V166] 开关开启：三点键换成歌词键（同款圆形按压样式，歌词图标缩到 50%），
+                // 点击行为在播放页 onMoreClick 里改为直开歌词管理，不再弹「选择操作」菜单。
+                normalRes = if (moreIconAsLyrics) R.drawable.more_lyrics_btn else R.drawable.more_btn,
+                pressedRes = if (moreIconAsLyrics) R.drawable.more_lyrics_btn_down else R.drawable.more_btn_down,
+                contentDescription = stringResource(
+                    if (moreIconAsLyrics) R.string.player_more_as_lyrics else R.string.player_more_actions
+                ),
                 modifier =
                     Modifier.align(Alignment.TopStart)
                         .zIndex(2f)
