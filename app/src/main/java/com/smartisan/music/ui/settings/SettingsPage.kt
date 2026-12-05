@@ -26,7 +26,6 @@ internal fun SettingsPage(
     onScratchEnabledChange: (Boolean) -> Unit,
     onHidePlayerAxisEnabledChange: (Boolean) -> Unit,
     onPopcornSoundEnabledChange: (Boolean) -> Unit,
-    onAudioFxEnabledChange: (Boolean) -> Unit,
     onAudioFxPresetChange: (AudioFxPreset) -> Unit,
     onAudioFxCustomGainDbPointsChange: (List<Float>) -> Unit,
     onArtistSeparatorsChange: (Set<String>) -> Unit,
@@ -93,6 +92,9 @@ internal fun SettingsPage(
                 onAppIconClick = {
                     onSecondaryPageChange(SettingsSecondaryPage.AppIcon)
                 },
+                onSponsorClick = {
+                    onSecondaryPageChange(SettingsSecondaryPage.Sponsor)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         },
@@ -105,7 +107,6 @@ internal fun SettingsPage(
                         onClose = {
                             onSecondaryPageChange(null)
                         },
-                        onAudioFxEnabledChange = onAudioFxEnabledChange,
                         onAudioFxPresetChange = onAudioFxPresetChange,
                         onAudioFxCustomGainDbPointsChange = onAudioFxCustomGainDbPointsChange,
                         modifier = Modifier.fillMaxSize(),
@@ -175,6 +176,12 @@ internal fun SettingsPage(
                         onClose = { onSecondaryPageChange(null) },
                         modifier = Modifier.fillMaxSize(),
                     )
+                SettingsSecondaryPage.Sponsor ->
+                    SponsorPage(
+                        active = active,
+                        onClose = { onSecondaryPageChange(null) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
             }
         },
     )
@@ -201,4 +208,5 @@ internal enum class SettingsSecondaryPage {
     AppIcon,
     About, // [在线更新] 检查更新 / 关于（More 页入口）
     OnlineMusic, // [在线音乐] 平台列表/搜索/歌单（More 页入口）
+    Sponsor, // [V167·赞助] 支持开发者（二级页面，非弹窗）
 }
