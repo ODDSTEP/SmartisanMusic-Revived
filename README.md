@@ -25,7 +25,7 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 >
 > 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**）。关于「我们和上游有什么区别」，有两份不同维度的文档，请勿混为一谈：
 > - **[EVOLUTION.md](EVOLUTION.md)** — 相较于上游 0.3.0 的**进化/净增量**：我们在这个起点之上比它多做了什么（发烧音频栈、USB 独占、DSD/BASS 转码、诊断模块、元数据治理等）。
-> - **[CHANGELOG.md](CHANGELOG.md)** / [完整更新日志](docs/锤子音乐-完整更新日志.html) — 我们**自己逐版本**的迭代史（1.4.x 每版改了什么、修了什么）。
+> - **[CHANGELOG.md](CHANGELOG.md)** — 每个版本对使用者可见的变化。
 
 ## 相较原版的改进
 
@@ -148,7 +148,7 @@ export SMARTISAN_KEY_PASS=<key 密码>
 
 Release APK 位于 `app/build/outputs/apk/release/`，文件名 `ChuiziMusic-<versionName>.apk`，版本由 [app/build.gradle.kts](app/build.gradle.kts) 定义。自己的密钥只影响你本机签名，与任何上游版本无关。
 
-Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条命令不执行设备测试。更多文档见 [docs](docs/)（软件介绍、完整更新日志、UI 架构、Compose 迁移记录）。
+Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条命令不执行设备测试。更多文档见 [docs](docs/)（软件介绍与使用说明、UI 架构、Compose 迁移记录）。
 
 ## 许可证
 
