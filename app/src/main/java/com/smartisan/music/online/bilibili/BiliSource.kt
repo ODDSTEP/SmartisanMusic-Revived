@@ -472,11 +472,25 @@ class BiliSource(private val context: Context) : OnlineSource {
         val dash = data.optJSONObject("dash")
         var url = ""
         var mime = "audio/mp4"
+        // [V167] 备用 CDN 节点：B站 dash.audio[] 的 backup_url 是其它 upos/mcdn 节点。
+        // 真机日志铁证（v1.4.55）：主节点 xy58x222x46x26xy.mcdn.bilivideo.cn:8082 连接失败/403，
+        // 而 backup_url 里通常还有可用节点。旧代码只读 baseUrl、丢掉 backup_url → 主节点一挂全挂。
+        val backups = mutableListOf<String>()
+        fun collectBackups(a: JSONObject?) {
+            if (a == null) return
+            val arr = a.optJSONArray("backup_url") ?: a.optJSONArray("backupUrl")
+            if (arr != null) for (i in 0 until arr.length()) {
+                val u = arr.optString(i).takeIf { it.isNotBlank() } ?: continue
+                val normalized = if (u.startsWith("//")) "https:$u" else u
+                if (normalized !in backups) backups.add(normalized)
+            }
+        }
         // FLAC 无损优先
         val flac = dash?.optJSONObject("flac")?.optJSONObject("audio")
         if (flac != null) {
             url = flac.optString("baseUrl", flac.optString("base_url"))
             mime = "audio/flac"
+            collectBackups(flac)
         }
         if (url.isEmpty()) {
             val audios = dash?.optJSONArray("audio")
@@ -489,7 +503,10 @@ class BiliSource(private val context: Context) : OnlineSource {
                     val br = a.optInt("bandwidth", 0)
                     if (br > bestBitrate) { bestBitrate = br; best = a }
                 }
-                best?.let { url = it.optString("baseUrl", it.optString("base_url")) }
+                best?.let {
+                    url = it.optString("baseUrl", it.optString("base_url"))
+                    collectBackups(it)
+                }
             }
         }
         // DURL 兜底（老接口 mp4）
@@ -506,10 +523,13 @@ class BiliSource(private val context: Context) : OnlineSource {
         // 这里返回的 headers 只有 Referer+UA，缺 Cookie（buvid3/buvid4 访客指纹 + 登录 Cookie）。
         // B站 upos CDN 校验会话指纹：取流 URL 虽带鉴权参数，但下载时仍要求与 playurl 同款 Cookie，
         // 缺失即 403 防盗链。lazer 插件能播正是因为它下载流时带全 header。这里对齐：Cookie + Referer + UA 全套带上。
-        AppLog.i(TAG, "音频流已解析 bvid=$bvid cid=$cid 带Cookie下载")
+        // [V167·可观测] 打点主节点域名 + 备用节点数：以后日志能直接看出「主节点是谁、有没有备用可切」。
+        val mainHost = runCatching { java.net.URI(url).host }.getOrDefault(url.take(48))
+        AppLog.i(TAG, "音频流已解析 bvid=$bvid cid=$cid mainHost=$mainHost 备用节点=${backups.size} 带Cookie下载")
         OnlineResult.Success(
             track.copy(
                 streamUrl = url,
+                backupStreamUrls = backups,
                 headers = listOf(
                     "Referer: $videoReferer",
                     "User-Agent: ${OnlineHttpClient.DEFAULT_UA}",
