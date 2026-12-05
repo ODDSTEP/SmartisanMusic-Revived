@@ -488,11 +488,21 @@ class BiliSource(private val context: Context) : OnlineSource {
         }
         if (url.isEmpty()) return@withContext OnlineResult.Error("无可用音频流（可能需要大会员）")
         if (url.startsWith("//")) url = "https:$url"
-        // [V157] 音频流下载的 Referer 同样精确到视频页，避免 CDN 防盗链二次 412。
+        // [V161·流403根治] 真机日志铁证（v1.4.52）：view 补 cid 成功、playurl 也拿到音频 URL，
+        // 但最后一步下载流时 CDN 回 403（"跳过缓存失败曲目 xxx (流请求 HTTP 403)"）——根因是
+        // 这里返回的 headers 只有 Referer+UA，缺 Cookie（buvid3/buvid4 访客指纹 + 登录 Cookie）。
+        // B站 upos CDN 校验会话指纹：取流 URL 虽带鉴权参数，但下载时仍要求与 playurl 同款 Cookie，
+        // 缺失即 403 防盗链。lazer 插件能播正是因为它下载流时带全 header。这里对齐：Cookie + Referer + UA 全套带上。
+        AppLog.i(TAG, "音频流已解析 bvid=$bvid cid=$cid 带Cookie下载")
         OnlineResult.Success(
             track.copy(
                 streamUrl = url,
-                headers = listOf("Referer: $videoReferer", "User-Agent: ${OnlineHttpClient.DEFAULT_UA}"),
+                headers = listOf(
+                    "Referer: $videoReferer",
+                    "User-Agent: ${OnlineHttpClient.DEFAULT_UA}",
+                    "Cookie: ${requestCookie()}",
+                    "Origin: $REFERER",
+                ),
             ),
         )
     }
