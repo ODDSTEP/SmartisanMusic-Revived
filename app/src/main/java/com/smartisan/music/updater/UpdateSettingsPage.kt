@@ -278,7 +278,10 @@ private fun openApkDownload(context: Context, asset: ReleaseAsset?) {
  * 内容与原独立"关于"页一致：当前版本 / 检查更新 / 状态 / GitHub 仓库 / 全部版本。
  */
 @Composable
-fun AboutSectionRows() {
+fun AboutSectionRows(
+    /** [V167] 支持开发者走二级页面（非弹窗）。 */
+    onSponsorClick: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentVersion = remember { currentVersionName(context) }
@@ -290,8 +293,8 @@ fun AboutSectionRows() {
     // 「跳过此版本」「用浏览器下载」两行 → 7 行，顶/中/底圆角连成一张标准卡。
     // [V163·转码缓存迁入关于] 末行由「全部版本」腾给「转码缓存」，常规 5 / 有更新 7。
     // [V166] 末行新增「支持开发者」（微信/支付宝赞助 + 开发数据可视化）→ 6 / 有更新 8。
+    // [V167] 从弹窗改为二级页面，删除 showSponsor 状态。
     val rowCount = 6 + if (available != null) 2 else 0
-    var showSponsor by remember { mutableStateOf(false) }
 
     // [V163] 转码缓存占用（原诊断卡片项迁入关于卡片）：显示占用 + 二次确认清理。
     val contextForCache = LocalContext.current
@@ -457,7 +460,7 @@ fun AboutSectionRows() {
         )
     }
 
-    // [V166·赞助渠道] 末行「支持开发者」：微信/支付宝赞助 + 开发数据可视化弹层。
+    // [V167·赞助渠道] 末行「支持开发者」：点击进入二级页面（非弹窗），页面内含开发数据+两个收款渠道。
     val srcSponsor = remember { MutableInteractionSource() }
     SettingsRow(
         R.string.sponsor_title,
@@ -465,13 +468,10 @@ fun AboutSectionRows() {
         RowShape.at(rowCount - 1, rowCount),
         true,
         srcSponsor,
-        Modifier.clickable(srcSponsor, null, onClick = smartisanClick { showSponsor = true }),
+        Modifier.clickable(srcSponsor, null, onClick = smartisanClick { onSponsorClick() }),
         titleText = stringResource(R.string.sponsor_title),
     ) {
         StandardRowValue("", arrow = true)
-    }
-    if (showSponsor) {
-        com.smartisan.music.ui.settings.SponsorOverlay(onDismiss = { showSponsor = false })
     }
 
     if (showTranscodeCacheClear) {
