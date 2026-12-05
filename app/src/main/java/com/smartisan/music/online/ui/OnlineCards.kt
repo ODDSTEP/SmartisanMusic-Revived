@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.smartisan.music.ui.components.smartisanMarquee
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
@@ -61,46 +59,27 @@ internal fun OnlineCard(
     }
 }
 
-/** 卡片式搜索框：输入框 + 搜索按钮同处一张卡片。 */
+/** [V156·复用现成搜索框] 直接复用全局搜索同款 SearchField（胶囊搜索框），
+ *  与 App 其它页面搜索栏视觉完全一致；旧代码是 BasicTextField + Material 紫色 Button，
+ *  与系统原生风格雷同、和 App 格格不入（用户实测图4）。 */
 @Composable
 internal fun OnlineSearchCard(
     value: String,
     onChange: (String) -> Unit,
     onSearch: () -> Unit,
 ) {
-    OnlineCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                textStyle = TextStyle(
-                    color = colorResource(R.color.setting_item_text_colorlist),
-                    fontSize = 15.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = true),
-                ),
-                decorationBox = { inner ->
-                    Box {
-                        inner()
-                        if (value.isEmpty()) {
-                            BasicText(
-                                "搜索歌曲、歌手…",
-                                style = TextStyle(
-                                    color = colorResource(R.color.setting_item_summary_text_color),
-                                    fontSize = 15.sp,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = true),
-                                ),
-                            )
-                        }
-                    }
-                },
-            )
-            Button(
-                onClick = onSearch,
-                colors = ButtonDefaults.buttonColors(),
-            ) { BasicText("搜索", style = TextStyle(fontSize = 14.sp)) }
-        }
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(
+                horizontal = dimensionResource(R.dimen.list_item_left_right_margin),
+                vertical = 6.dp,
+            ),
+    ) {
+        com.smartisan.music.ui.search.SearchField(
+            value = value,
+            onValueChange = onChange,
+            onSearch = onSearch,
+        )
     }
 }
 
@@ -143,24 +122,28 @@ internal fun OnlineTrackCard(
             Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
                 BasicText(
                     title,
+                    modifier = Modifier.smartisanMarquee(),
                     style = TextStyle(
                         color = colorResource(R.color.setting_item_text_colorlist),
                         fontSize = smartisanTextSize(R.dimen.primary_text_size),
                         platformStyle = PlatformTextStyle(includeFontPadding = true),
                     ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
                 )
                 if (!subtitle.isNullOrEmpty()) {
                     BasicText(
                         subtitle,
+                        modifier = Modifier.smartisanMarquee(),
                         style = TextStyle(
                             color = colorResource(R.color.setting_item_summary_text_color),
                             fontSize = 12.sp,
                             platformStyle = PlatformTextStyle(includeFontPadding = true),
                         ),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
                     )
                 }
             }
