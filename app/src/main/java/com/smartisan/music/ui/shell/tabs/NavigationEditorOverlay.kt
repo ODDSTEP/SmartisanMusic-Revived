@@ -41,10 +41,11 @@ internal fun NavigationEditorOverlay(
     onDismissRequest: () -> Unit,
     onCommit: (NavigationLayout) -> Unit,
     modifier: Modifier = Modifier,
-    /** [1.4.47·平台底栏固定项] 可用在线平台 + 勾选草稿，勾选即固定到底栏。 */
+    /** [V167] 在线平台项：与主底栏同款「图标+名称」、可长按拖拽重排，不再单独 chip 栏。 */
     availableOnlineDocks: List<OnlineDockTab> = emptyList(),
-    draftDockedSourceIds: Set<String> = emptySet(),
+    draftDockedSourceIds: List<String> = emptyList(),
     onDockToggle: (String, Boolean) -> Unit = { _, _ -> },
+    onDockReorder: (List<String>) -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(layout) }
     var dragging by remember { mutableStateOf<MusicDestination?>(null) }
@@ -52,6 +53,10 @@ internal fun NavigationEditorOverlay(
     var dragAnchor by remember { mutableStateOf(Offset.Zero) }
     var announcement by remember { mutableStateOf("") }
     val bounds = remember { mutableStateMapOf<MusicDestination, Rect>() }
+    // [V167] 在线平台项的拖拽命中框（按 sourceId），与本地项 bounds 机制同构。
+    val dockBounds = remember { mutableStateMapOf<String, Rect>() }
+    var dockPointer by remember { mutableStateOf(Offset.Zero) }
+    var dockDraggingId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(visible) { if (visible) draft = layout else dragging = null }
@@ -84,7 +89,9 @@ internal fun NavigationEditorOverlay(
                 onDismissRequest,
                 { onCommit(draft) },
             )
-            // [1.4.47·平台底栏固定项] 在线平台勾选区：点选即固定/取消到底栏，数量不限。
+            // [V167·在线平台项对齐] 用与主底栏/本地项同款的「图标+名称」tab 取代旧的 FilterChip
+            // 单独栏；点击=放入/移出底栏，长按拖拽=与其它在线平台项互换位置（顺序即底栏顺序）。
+            // 与「风格/我喜欢的音乐/文件夹」视觉完全同构，不再自造chip框、不再只能勾选不能调位。
             if (availableOnlineDocks.isNotEmpty()) {
                 Column(
                     Modifier.fillMaxWidth()
@@ -92,37 +99,73 @@ internal fun NavigationEditorOverlay(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     BasicText(
-                        "在线音乐平台（点选固定到底栏）",
+                        stringResource(R.string.navigation_editor_online_hint),
                         style = androidx.compose.ui.text.TextStyle(
                             color = colorResource(R.color.setting_item_summary_text_color),
                             fontSize = 12.sp,
                         ),
                     )
                     Spacer(Modifier.height(6.dp))
+                    // 已固定的平台按 draftDockedSourceIds 顺序渲染（顺序即底栏顺序），可拖拽重排。
+                    val dockedTabs = draftDockedSourceIds.mapNotNull { id ->
+                        availableOnlineDocks.firstOrNull { it.sourceId == id }
+                    }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        availableOnlineDocks.forEach { dock ->
-                            val checked = dock.sourceId in draftDockedSourceIds
-                            androidx.compose.material3.FilterChip(
-                                selected = checked,
-                                onClick = { onDockToggle(dock.sourceId, !checked) },
-                                label = {
-                                    BasicText(
-                                        dock.label,
-                                        style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
-                                    )
-                                },
-                                leadingIcon = if (checked) {
-                                    {
-                                        Image(
-                                            painter = rememberSmartisanDrawablePainter(dock.iconRes),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
+                        dockedTabs.forEach { dock ->
+                            Box(
+                                Modifier
+                                    .onGloballyPositioned { dockBounds[dock.sourceId] = it.boundsInRoot() }
+                                    .graphicsLayer { alpha = if (dockDraggingId == dock.sourceId) 0.35f else 1f }
+                                    .pointerInput(dock.sourceId) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dockDraggingId = dock.sourceId },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                dockPointer = (dockBounds[dock.sourceId]?.topLeft ?: Offset.Zero) + change.position
+                                            },
+                                            onDragEnd = {
+                                                // 落到哪个在线平台项上就与它交换顺序（真正可调位置，非移队尾）。
+                                                dockBounds.entries
+                                                    .firstOrNull { it.key != dock.sourceId && it.value.contains(dockPointer) }
+                                                    ?.key
+                                                    ?.let { targetId ->
+                                                        val reordered = draftDockedSourceIds.toMutableList()
+                                                        val a = reordered.indexOf(dock.sourceId)
+                                                        val b = reordered.indexOf(targetId)
+                                                        if (a >= 0 && b >= 0) {
+                                                            reordered[a] = targetId
+                                                            reordered[b] = dock.sourceId
+                                                            onDockReorder(reordered.toList())
+                                                        }
+                                                    }
+                                                dockDraggingId = null
+                                            },
+                                            onDragCancel = { dockDraggingId = null },
                                         )
                                     }
-                                } else null,
+                            ) {
+                                SmartisanBottomTabItem(
+                                    destination = MusicDestination.More, // 占位：图标/短名由 override 提供
+                                    selected = true,
+                                    onClick = { onDockToggle(dock.sourceId, false) }, // 点已固定项=移出
+                                    modifier = Modifier.width(64.dp).height(64.dp),
+                                    overrideLabel = dock.label,
+                                    overrideIconRes = dock.iconRes,
+                                )
+                            }
+                        }
+                        // 未固定的平台：点一下加入底栏（同样图标+名称样式）。
+                        availableOnlineDocks.filter { it.sourceId !in draftDockedSourceIds }.forEach { dock ->
+                            SmartisanBottomTabItem(
+                                destination = MusicDestination.More,
+                                selected = false,
+                                onClick = { onDockToggle(dock.sourceId, true) },
+                                modifier = Modifier.width(64.dp).height(64.dp),
+                                overrideLabel = dock.label,
+                                overrideIconRes = dock.iconRes,
                             )
                         }
                     }
