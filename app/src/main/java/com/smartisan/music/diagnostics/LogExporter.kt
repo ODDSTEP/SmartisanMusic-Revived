@@ -64,7 +64,8 @@ object LogExporter {
             } ?: return false
             val uri: Uri = withContext(Dispatchers.IO) {
                 runCatching {
-                    FileProvider.getUriForFile(context, "${context.packageName}.logfileprovider", zip)
+                    // [V162] 全 App 单一 FileProvider（.fileprovider），不再用独立 logfileprovider。
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
                 }.getOrNull()
             } ?: return false
             val intent = Intent(Intent.ACTION_SEND).apply {
