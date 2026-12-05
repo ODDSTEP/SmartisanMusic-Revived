@@ -32,11 +32,12 @@ class V166ContractTest {
     }
 
     @Test
-    fun `被点曲目取流失败须明确报错不得静默顺延`() {
-        val seg = bridge.substringAfter("if (targetItem == null)", "onProgress?.invoke(1")
-        assertTrue("失败须返回 Error", seg.contains("OnlineResult.Error"))
-        assertTrue("错误文案须含曲目名以证明确切失败", seg.contains("取流失败"))
-        assertTrue("错误文案须明确未播放其它歌曲（防误播）", seg.contains("未播放其它歌曲"))
+    fun `被点曲目取流失败处理（V167已从停止改为顺延+明确通知）`() {
+        // V166 原设计：失败即整批停止。V167 真机翻车（在线队列起播=0，点啥都不播）后改为
+        // 顺延其它可播曲目 + onNotice 明确通知，见 V167ContractTest。此处断言演进后的源码形态。
+        assertTrue("须有被点失败标志", bridge.contains("val targetFailed = targetItem == null"))
+        assertTrue("失败须明确通知用户（非静默）", bridge.contains("onNotice?.invoke"))
+        assertTrue("顺延打点须保留", bridge.contains("被点曲目取流失败-顺延其它"))
     }
 
     @Test
@@ -44,7 +45,9 @@ class V166ContractTest {
         val seg = bridge.substringAfter("val items = buildList", "controller.setMediaItems")
         assertTrue("队首须先 add 被点曲目", seg.contains("add(targetItem)"))
         assertTrue("起播点须恒为 0", bridge.contains("controller.setMediaItems(items, 0, 0L)"))
-        assertTrue("须有注释说明起点恒 0", bridge.contains("start 恒为 0"))
+        // [V167] 被点曲目失败时由第一个成功项顶队首，注释更新为"第一个成功项顶上"
+        assertTrue("须说明队首为被点项或首个成功项",
+            bridge.contains("第一个成功项顶上") || bridge.contains("被点曲目成功则恒占队首"))
     }
 
     @Test
