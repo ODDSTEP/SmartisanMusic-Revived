@@ -143,15 +143,15 @@ internal fun Modifier.smartisanVerticalScrollbar(state: ScrollableState): Modifi
                 val range = (contentSize - viewportSize).toFloat()
                 val trackLen = (v - geom.length).coerceAtLeast(1)
                 val ratio = range / trackLen
+                // [V161·拖拽误触根治] 旧逻辑：右侧 44dp 命中区内任意按下都 consume + 把滑块跳到手指处，
+                // 导致用户点列表项右侧「三点菜单键」被误判成快速跳位（用户多次强烈反馈）。
+                // 新逻辑：只有命中滑块本身（含少量容差）才消费并拖动；命中轨道（滑块之外）不消费、
+                // 不跳转，事件透传给列表项点击/菜单键。滑块本身滚动后才显示（下方 fade 逻辑），
+                // 天然满足「滑动后显示竖条和滑块、按住滑块才能拖」的诉求。
+                val onThumb = down.position.y in (geom.offset - 8f)..(geom.offset + geom.length + 8f)
+                if (!onThumb) continue
                 down.consume()
                 var lastY = down.position.y
-                // 命中滑块本身 → 相对拖动；命中轨道（滑块之外）→ 先把滑块跳到手指处再拖
-                val onThumb = down.position.y in (geom.offset - 8f)..(geom.offset + geom.length + 8f)
-                if (!onThumb) {
-                    val targetFraction = ((down.position.y - geom.length / 2f) / trackLen).coerceIn(0f, 1f)
-                    val target = targetFraction * range
-                    state.dispatchRawDelta(target - scrollOffset)
-                }
                 var dragging = true
                 while (dragging) {
                     val e = awaitPointerEvent()
