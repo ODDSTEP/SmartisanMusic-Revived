@@ -71,6 +71,7 @@ import com.smartisan.music.ui.theme.MusicTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@dagger.hilt.android.AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
     private var playbackLaunchRequest by mutableIntStateOf(0)
     private var externalAudioLaunchRequestId by mutableIntStateOf(0)
@@ -217,6 +218,13 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeLaunchIntent(intent)
+    }
+
+    override fun onDestroy() {
+        // 用户正常退出（含返回键退出主 Activity）时清掉会话标记。
+        // 系统杀进程/崩溃不会走到这里，下次会话头会写 prevEndsAbruptly=true。
+        com.smartisan.music.diagnostics.AppLog.markNormalExit()
+        super.onDestroy()
     }
 
     private fun consumeLaunchIntent(intent: Intent?) {
