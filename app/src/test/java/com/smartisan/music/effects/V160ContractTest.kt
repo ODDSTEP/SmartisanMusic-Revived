@@ -50,7 +50,8 @@ class V160ContractTest {
     fun `关于卡片须复用标准SettingsRow而非自建UpdateInfoRow`() {
         val page = read("updater/UpdateSettingsPage.kt")
         // AboutSectionRows 函数体范围内须用标准组件
-        val start = page.indexOf("fun AboutSectionRows()")
+        // [V167] AboutSectionRows 签名加了 onSponsorClick 参数，锚点改为不带括号的精确前缀
+        val start = page.indexOf("fun AboutSectionRows(")
         val end = page.indexOf("@Composable", start + 10)
         val body = page.substring(start, if (end > start) end else page.length)
         assertTrue("须复用 SettingsRow", body.contains("SettingsRow("))
