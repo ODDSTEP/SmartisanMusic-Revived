@@ -180,6 +180,8 @@ fun PlaybackScreen(
     var showMorePanel by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerDialog by rememberSaveable { mutableStateOf(false) }
     var showAudioOutputDialog by rememberSaveable { mutableStateOf(false) }
+    // [V165] 歌词设置弹层（挂载/嵌入）
+    var showLyricsManage by rememberSaveable { mutableStateOf(false) }
     var currentVisualPage by rememberSaveable { mutableStateOf(PlaybackVisualPage.Cover) }
     var keepLyricsScreenAwake by rememberSaveable { mutableStateOf(false) }
     var sleepTimerWasActive by remember { mutableStateOf(false) }
@@ -833,16 +835,25 @@ fun PlaybackScreen(
         remember(state.mediaItem?.mediaId, controllerTracks) {
             controllerTracks?.let(::extractEmbeddedLyrics)
         }
+    // [V165·歌词挂载/嵌入] revision 自增即强制重载：挂载歌词优先于文件内嵌歌词，
+    // 且挂载后立即反映到大播放页，不必切歌。
+    val lyricsRevision by NowPlayingLyricsRepository.revision.collectAsState()
     val embeddedLyrics by
         produceState<EmbeddedLyrics?>(
             initialValue = trackLyrics ?: state.mediaItem?.let(NowPlayingLyricsRepository::peek),
-            key1 = state.mediaItem?.mediaId,
+            // [V165] revision 编进 key1：produceState 最多 3 个 key，把 mediaId 与
+            // revision 拼成一个 key 字符串，挂载/嵌入后 revision 变→强制重载歌词。
+            key1 = "${state.mediaItem?.mediaId.orEmpty()}|rev=$lyricsRevision",
             key2 = state.mediaItem?.localConfiguration?.uri,
             key3 = trackLyrics,
         ) {
             val mediaItem = state.mediaItem
             value = trackLyrics ?: mediaItem?.let(NowPlayingLyricsRepository::peek)
-            if (trackLyrics == null && mediaItem != null) {
+            // [V165] 有 revision 变化时（挂载/嵌入），跳过 controllerTracks 的内嵌歌词，
+            // 走 Repository.load 让外挂覆盖层优先——否则内嵌歌词会盖住新挂载的歌词。
+            if (lyricsRevision > 0L && mediaItem != null) {
+                value = NowPlayingLyricsRepository.load(context, mediaItem) ?: value
+            } else if (trackLyrics == null && mediaItem != null) {
                 value = NowPlayingLyricsRepository.load(context, mediaItem)
             }
         }
@@ -1409,6 +1420,18 @@ fun PlaybackScreen(
                 toggleVisualPage()
                 showMorePanel = false
             },
+            // [V165] 本地曲目打开歌词设置；在线曲目不支持挂载/嵌入（在线歌词走平台）
+            onLyricsManage = {
+                showMorePanel = false
+                if (currentMediaId?.let {
+                        com.smartisan.music.online.OnlinePlaybackBridge.isOnline(it)
+                    } == true
+                ) {
+                    context.toast(R.string.lyrics_manage_unsupported)
+                } else {
+                    showLyricsManage = true
+                }
+            },
             onScratchToggle = {
                 onScratchEnabledChange(!playbackSettings.scratchEnabled)
                 showMorePanel = false
@@ -1486,6 +1509,13 @@ fun PlaybackScreen(
             item = state.mediaItem,
             onDismissRequest = { showAudioOutputDialog = false },
             modifier = Modifier.fillMaxSize().zIndex(9f),
+        )
+        // [V165] 歌词设置（挂载/嵌入）——浮层栈末尾，zIndex 最高
+        com.smartisan.music.ui.components.LyricsManageOverlay(
+            visible = showLyricsManage,
+            item = state.mediaItem,
+            onDismiss = { showLyricsManage = false },
+            modifier = Modifier.fillMaxSize().zIndex(10f),
         )
     }
 }
