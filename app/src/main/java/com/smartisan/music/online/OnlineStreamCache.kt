@@ -58,31 +58,54 @@ object OnlineStreamCache {
         if (dest.exists() && dest.length() > 0) {
             return@withContext OnlineResult.Success(dest)
         }
-        // [V166·412/403根治] B站 CDN 对同一 IP 瞬时并发请求会回 412/403（真机日志：
-        // stream() 已解析出音频 URL，但下载阶段大批 403/412，导致「成功=0 跳过=N」、
-        // 被点曲目被跳过→顺延播错歌）。这里对可重试状态码做退避重试，最多 3 次。
-        // 每次重建 Request（带全套防盗链头），避免复用已失效连接。
+        // [V167·403/连接失败根治] 真机日志铁证（v1.4.55，18:02 段）：两条失败路径——
+        //  ① 主节点 `*.mcdn.bilivideo.cn:8082` 直接 Failed to connect（该网络下此 CDN 节点不可达）；
+        //  ② 回 HTTP 403。V166 对同一 URL 退避重试 3 次毫无意义（同一不可达节点重试还是不可达），
+        //     且每次重试无打点 → 日志只看到最终 403，无从判断。V167 改为：
+        //  主 URL + track.backupStreamUrls（B站 dash.audio[].backup_url）逐个尝试，每次都打点
+        //  「第几个节点/域名/状态码/结果」，让日志一次说清「哪个节点能用」。
+        val urls = buildList {
+            add(streamUrl)
+            track.backupStreamUrls.forEach { if (it !in this) add(it) }
+        }
         var lastErr = "未知错误"
-        repeat(STREAM_RETRY_TIMES) { attempt ->
-            if (attempt > 0) kotlinx.coroutines.delay(STREAM_RETRY_DELAY_MS * attempt)
-            val result = downloadOnce(track, streamUrl, dest, onProgress)
-            when (result) {
-                is OnlineResult.Success -> return@withContext result
-                is OnlineResult.Error -> {
-                    lastErr = result.reason
-                    if (!isRetryable(result.reason)) return@withContext result
+        for ((nodeIdx, url) in urls.withIndex()) {
+            val host = runCatching { java.net.URI(url).host }.getOrDefault(url.take(48))
+            var nodePermanentFail = false
+            repeat(STREAM_RETRY_TIMES) { attempt ->
+                if (nodePermanentFail) return@repeat
+                if (attempt > 0) kotlinx.coroutines.delay(STREAM_RETRY_DELAY_MS * attempt)
+                val result = downloadOnce(track, url, dest, onProgress)
+                when (result) {
+                    is OnlineResult.Success -> {
+                        AppLog.i(TAG, "流下载成功 node=$nodeIdx/${urls.size} host=$host attempt=$attempt")
+                        return@withContext result
+                    }
+                    is OnlineResult.Error -> {
+                        lastErr = result.reason
+                        AppLog.w(TAG, "流下载失败 node=$nodeIdx/${urls.size} host=$host attempt=$attempt reason=${result.reason}")
+                        if (!isRetryable(result.reason)) nodePermanentFail = true
+                    }
                 }
             }
         }
+        AppLog.w(TAG, "所有流节点失败: ${urls.size} 个节点, 最后错误=$lastErr")
         return@withContext OnlineResult.Error(lastErr)
     }
 
     /** 不可重试（4xx 中除 408/425/429 外都是永久性鉴权错误），避免无意义重试拖慢。 */
     private fun isRetryable(reason: String): Boolean {
+        // [V167] 连接失败（Failed to connect / timeout / 空流）必须切下一个备用节点，不能当永久错误。
+        if (reason.contains("Failed to connect", true) ||
+            reason.contains("connect", true) ||
+            reason.contains("timeout", true) ||
+            reason.contains("空流") ||
+            reason == "未知错误"
+        ) return true
         val m = Regex("HTTP (\\d{3})").find(reason) ?: return false
         return when (m.groupValues[1].toIntOrNull()) {
             408, 425, 429, 500, 502, 503, 504 -> true
-            412, 403 -> true // [V166] B站 CDN 风控，退避重试常可恢复
+            412, 403 -> true // B站 CDN 风控/防盗链，切节点或退避常可恢复
             else -> false
         }
     }
