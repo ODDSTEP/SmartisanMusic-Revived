@@ -118,7 +118,19 @@ class PluginHostApi(
         set("http", buildHttpTable())
     }
 
+    /**
+     * [V155·二维码根治] Lazer 官方插件（酷狗/YouTube/Spotube/Apple Music）统一用
+     * `host.http({url=...,method=...,headers=...})` —— 把 http 当**可直接调用的函数**。
+     * 旧实现把 http 注册成只含 get/post/request 子函数的 LuaTable，表本身不可调用 →
+     * LuaJ 抛 "attempt to call a table value" → transport.request 返回 nil → qrKey 失败
+     * （真机"未取到二维码"真凶；B站是原生源不走 Lua 故正常）。
+     * 修法=给表设 __call 元方法指向 httpRequest，同时保留 get/post/request 兼容旧插件。
+     */
     private fun buildHttpTable(): LuaTable = LuaTable().apply {
+        val callable = object : org.luaj.vm2.lib.VarArgFunction() {
+            override fun call(args: LuaValue): LuaValue = httpRequest(args.arg1())
+        }
+        setmetatable(LuaTable().apply { set("__call", callable) })
         set("get", object : org.luaj.vm2.lib.VarArgFunction() {
             override fun call(args: LuaValue): LuaValue = httpRequest(args)
         })
