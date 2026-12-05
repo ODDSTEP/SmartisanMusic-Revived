@@ -20,6 +20,9 @@ private val Context.playbackSettingsDataStore by preferencesDataStore(
 data class PlaybackSettings(
     val scratchEnabled: Boolean = true,
     val hidePlayerAxisEnabled: Boolean = false,
+    // [V166] 唱盘左上「更多」键直接变成「设置歌词」键：图标换歌词样式、点击直开歌词管理弹层，
+    // 不再弹「选择操作」菜单。默认关（保持原样式），由设置页开关切换。
+    val moreIconAsLyricsEnabled: Boolean = false,
     // 1.3.3：撤销 1.3.2 擅自改成默认 true 的改动，恢复原始 0.3.0 的口径——默认关闭、
     // 由设置页开关控制。用户明确要求「按原始口径恢复，别把之前做好的正常功能改了」。
     // 1.3.2 当时在 .kt 里搜不到中文字面量就推理成「功能没注册」，其实是名字在
@@ -285,6 +288,7 @@ class PlaybackSettingsStore(
             PlaybackSettings(
                 scratchEnabled = preferences[ScratchEnabledKey] ?: true,
                 hidePlayerAxisEnabled = preferences[HidePlayerAxisEnabledKey] ?: false,
+                moreIconAsLyricsEnabled = preferences[MoreIconAsLyricsEnabledKey] ?: false,
                 popcornSoundEnabled = preferences[PopcornSoundEnabledKey] ?: false,
                 // [1.4.20] 默认 true：无隐藏总闸，DSP 恒可用；原声靠全平曲线表现，不靠 false 关掉。
                 audioFxEnabled = preferences[AudioFxEnabledKey] ?: true,
@@ -347,6 +351,10 @@ class PlaybackSettingsStore(
     suspend fun setPlayPauseFadeEnabled(enabled: Boolean) = setBoolean(PlayPauseFadeEnabledKey, enabled)
     suspend fun setBassDspEnabled(enabled: Boolean) = setBoolean(BassDspEnabledKey, enabled)
     suspend fun setSmoothVolumeHandoffEnabled(enabled: Boolean) = setBoolean(SmoothVolumeHandoffEnabledKey, enabled)
+
+    suspend fun setMoreIconAsLyricsEnabled(enabled: Boolean) {
+        setBoolean(MoreIconAsLyricsEnabledKey, enabled)
+    }
 
     suspend fun setHidePlayerAxisEnabled(enabled: Boolean) {
         setBoolean(HidePlayerAxisEnabledKey, enabled)
@@ -456,6 +464,7 @@ private fun serializeAudioFxCustomGainDbPoints(gains: List<Float>): String {
 
 private val ScratchEnabledKey = booleanPreferencesKey("scratch_enabled")
 private val HidePlayerAxisEnabledKey = booleanPreferencesKey("hide_player_axis_enabled")
+private val MoreIconAsLyricsEnabledKey = booleanPreferencesKey("more_icon_as_lyrics_enabled")
 private val PopcornSoundEnabledKey = booleanPreferencesKey("popcorn_sound_enabled")
 private val AudioFxEnabledKey = booleanPreferencesKey("audio_fx_enabled")
 private val AudioFxPresetKey = stringPreferencesKey("audio_fx_preset")
