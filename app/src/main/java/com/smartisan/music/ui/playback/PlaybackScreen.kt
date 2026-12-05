@@ -1128,6 +1128,7 @@ fun PlaybackScreen(
                     durationMs = durationMs,
                     scratchEnabled = playbackSettings.scratchEnabled,
                     hidePlayerAxisEnabled = playbackSettings.hidePlayerAxisEnabled,
+                    moreIconAsLyrics = playbackSettings.moreIconAsLyricsEnabled,
                     albumArtwork = albumArtwork,
                     keepLyricsScreenAwake = keepLyricsScreenAwake,
                     embeddedLyrics = embeddedLyrics,
@@ -1141,7 +1142,19 @@ fun PlaybackScreen(
                     discManualRotationOffsetDegrees = discManualRotationOffsetDegrees,
                     mediaId = state.mediaItem?.mediaId,
                     onMoreClick = {
-                        showMorePanel = true
+                        // [V166] 开关开启：唱盘左上键直连「设置歌词」，等效点选择操作菜单的设置歌词项。
+                        if (playbackSettings.moreIconAsLyricsEnabled) {
+                            if (currentMediaId?.let {
+                                    com.smartisan.music.online.OnlinePlaybackBridge.isOnline(it)
+                                } == true
+                            ) {
+                                context.toast(R.string.lyrics_manage_unsupported)
+                            } else {
+                                showLyricsManage = true
+                            }
+                        } else {
+                            showMorePanel = true
+                        }
                     },
                     onVisualPageToggle = ::toggleVisualPage,
                     onKeepLyricsScreenAwakeToggle = {
