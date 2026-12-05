@@ -76,47 +76,74 @@ object OnlinePlaybackBridge {
             "epoch" to epoch,
         ))
 
-        // [V163·②] 并发取流但保留原始索引，避免完成顺序打乱队列。
-        val prepared: List<Prepared> = kotlinx.coroutines.coroutineScope {
-            request.tracks.mapIndexed { i, track ->
+        // [V166·① 播错歌根治] 被点曲目（startIndex）优先「单独」取流，不参与整批并发。
+        // 真机日志铁证（14:20 段）：stream() 解析出 URL 成功，但下载阶段大批 403/412，
+        // 旧实现里被点曲目也在并发批次中，一旦它失败被跳过，start 仍=0 → 顺延播后面
+        // 偶然成功的别的歌，用户看到的就是「永远不播我点的歌」。现在被点曲目独占取流，
+        // 失败则明确报错、整批不播，绝不静默顺延误播。
+        val targetIdx = request.startIndex.coerceIn(0, request.tracks.lastIndex)
+        val target = request.tracks[targetIdx]
+        AppLog.i(TAG, "V166 被点曲目优先取流: ${target.title}")
+        val targetItem = prepareItem(context, target, request.source, targetIdx)
+        if (epoch != playEpoch.get()) {
+            AppLog.i(TAG, "过期播放请求丢弃 epoch=$epoch（已有更新点击）")
+            return OnlineResult.Error("已被新的播放请求取代")
+        }
+        if (targetItem == null) {
+            AppLog.state("OnlineBridge", "被点曲目取流失败-停止", "OnlinePlaybackBridge", mapOf(
+                "src" to request.source.sourceId, "title" to target.title, "epoch" to epoch,
+            ))
+            return OnlineResult.Error("「${target.title}」取流失败，未播放其它歌曲（可重试或换一首）")
+        }
+        onProgress?.invoke(1, request.tracks.size)
+
+        // [V166·②] 其余曲目后台并发补队；失败跳过不影响被点曲目。被点曲目恒占队首 index 0。
+        val restTracks = request.tracks.filterIndexed { i, _ -> i != targetIdx }
+        val restPrepared: List<Prepared> = kotlinx.coroutines.coroutineScope {
+            restTracks.mapIndexed { j, track ->
                 async(Dispatchers.IO) {
                     fetchSemaphore.withPermit {
-                        if (epoch != playEpoch.get()) return@withPermit Prepared(i, null)
-                        onProgress?.invoke(i + 1, request.tracks.size)
-                        Prepared(i, prepareItem(context, track, request.source, i))
+                        if (epoch != playEpoch.get()) return@withPermit Prepared(j, null)
+                        onProgress?.invoke(j + 2, request.tracks.size)
+                        Prepared(j, prepareItem(context, track, request.source, j + 1))
                     }
                 }
             }.awaitAll()
         }
-        // [V163·③] 过期请求（用户又点了别的）整批丢弃，绝不碰 controller。
         if (epoch != playEpoch.get()) {
             AppLog.i(TAG, "过期播放请求丢弃 epoch=$epoch（已有更新点击）")
             return OnlineResult.Error("已被新的播放请求取代")
         }
 
-        val items: List<MediaItem> = prepared.mapNotNull { it.item }
+        val items = buildList {
+            add(targetItem) // 被点曲目恒定 index 0 → start 恒为 0，点哪首就是哪首
+            restPrepared.forEach { p -> p.item?.let { add(it) } }
+        }
         AppLog.state("OnlineBridge", "在线入队-取流汇总", "OnlinePlaybackBridge", mapOf(
             "src" to request.source.sourceId, "请求" to request.tracks.size, "成功" to items.size,
             "跳过" to (request.tracks.size - items.size), "epoch" to epoch,
+            "被点曲目" to target.title,
         ))
-        if (items.isEmpty()) return OnlineResult.Error("没有可播放的曲目")
 
-        // [V163·①] 关键修复：startIndex 是「原始曲目列表」下标，取流失败会收缩数组。
-        // 用「第一个成功项中原索引 >= startIndex 者」在 items 中的位置做起播点，保证点哪首播哪首。
-        val start = prepared.indexOfFirst { it.originalIndex >= request.startIndex && it.item != null }
-            .let { idx ->
-                if (idx < 0) items.lastIndex
-                else prepared.take(idx).count { it.item != null }
-            }
-        controller.setMediaItems(items, start, 0L)
-        // [1.4.46·播放模式] 先设模式再 prepare，避免随机顺序在起播瞬间跳变
+        // [V166·③ 无反应根治] 切本地歌会触发引擎重建（PlaybackService 2223-2415 行重建 player），
+        // 重建窗口内 setMediaItems 可能落到即将释放的旧 player，命令丢失 → 「切本地后再点在线没反应」。
+        // 发命令后确认队列是否落地，未落地则短暂等待重发一次。
+        controller.setMediaItems(items, 0, 0L)
         controller.shuffleModeEnabled = request.mode.shuffle
         controller.repeatMode = request.mode.repeat
         controller.prepare()
         controller.play()
-        // 历史上报/进度心跳：切换在线曲目进历史，播放中每 5s 心跳（暂停不报）
+        if (controller.currentMediaItem == null) {
+            kotlinx.coroutines.delay(300L)
+            if (epoch == playEpoch.get() && controller.currentMediaItem == null) {
+                AppLog.w(TAG, "V166 切引擎重建窗口：队列未落地，重发 setMediaItems+play")
+                controller.setMediaItems(items, 0, 0L)
+                controller.prepare()
+                controller.play()
+            }
+        }
         OnlineScrobbler.attach(controller)
-        AppLog.i(TAG, "在线队列起播: ${items.size} 首, 原始起点=${request.startIndex} 实际起点=$start")
+        AppLog.i(TAG, "在线队列起播: ${items.size} 首, 被点曲目=${target.title} 固定起点=0")
         return OnlineResult.Success(items.size)
     }
 
