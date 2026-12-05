@@ -40,7 +40,9 @@ class V159ContractTest {
         val ui = read("online/ui/PluginMarketPage.kt")
         assertTrue("须拉自有源", ui.contains("fetchFromSourceRepo"))
         assertTrue("须拉 Lazer 源", ui.contains("PluginMarket.fetch()"))
-        assertTrue("须有原生源分组标题", ui.contains("原生源 · 本项目 GitHub 仓库"))
+        // [V160·架构纠偏] 自有仓库托管的其实是 Lazer 兼容插件，不再是「原生源」标题；
+        // 原生源是随 App 内置的 BiliSource/NeteaseSource，在平台列表页单独分组。
+        assertTrue("须有自有仓库分组标题", ui.contains("自有仓库托管 · Lazer 兼容插件"))
         assertTrue("须有插件源分组标题", ui.contains("插件源 · Lazer 社区市场"))
         assertTrue("Lazer 组须对自有源去重", ui.contains("filterNot { it.id in sourceIds }"))
         assertTrue("两组共用安装逻辑", ui.contains("fun installEntry("))
