@@ -194,6 +194,23 @@ object AppLog {
 
     fun logsDirectory(): File? = logsDir
 
+    /** [V163] 当前日志文件目录占用字节数（UI「日志缓存」行蓝字显示）。 */
+    fun logsSizeBytes(): Long = logsDir?.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
+    /**
+     * [V163] 清空全部运行日志释放空间。
+     * 注意：清理后必须把 writtenToday 归零，否则 executor 仍认为当日已写满上限，
+     * 导致之后所有日志都写不进去（日志功能静默失效）。
+     */
+    fun clearLogs() {
+        val dir = logsDir ?: return
+        runCatching {
+            dir.listFiles()?.filter { it.isFile }?.forEach { it.delete() }
+        }
+        writtenToday.set(0)
+        AppLog.i("AppLog", "运行日志已清空（用户手动清理）")
+    }
+
     private fun write(level: String, tag: String, message: String) {
         Log.println(levelPriority(level), tag, message)
         val dir = logsDir ?: return
