@@ -86,24 +86,19 @@ internal fun OnlineAccountsSection() {
         }
     }
 
-    // [V153·登出二次确认] 复用插件卸载同款 AlertDialog，杜绝误触掉线。
+    // [V156·弹窗App风格] 登出二次确认：Material AlertDialog → App 现成确认框。
     confirmLogout?.let { source ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmLogout = null },
-            title = { BasicText("退出登录") },
-            text = { BasicText("确定退出「${source.displayName}」？退出后需重新扫码或粘贴 Cookie 登录。") },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    scope.launch {
-                        source.logout()
-                        loginStates = loginStates + (source.sourceId to LoginState(false))
-                    }
-                    confirmLogout = null
-                }) { BasicText("退出") }
+        OnlineConfirmDialog(
+            title = "退出登录",
+            message = "确定退出「${source.displayName}」？退出后需重新扫码或粘贴 Cookie 登录。",
+            confirmLabel = "退出",
+            onConfirm = {
+                scope.launch {
+                    source.logout()
+                    loginStates = loginStates + (source.sourceId to LoginState(false))
+                }
             },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmLogout = null }) { BasicText("取消") }
-            },
+            onDismiss = { confirmLogout = null },
         )
     }
 
@@ -126,7 +121,7 @@ internal fun OnlineAccountsSection() {
  * 标准设置行的右侧值：蓝色文字（+可选箭头），与 SettingsValueRow 同款视觉。
  */
 @Composable
-private fun RowScope.StandardRowValue(text: String, arrow: Boolean) {
+internal fun RowScope.StandardRowValue(text: String, arrow: Boolean) {
     BasicText(
         text,
         Modifier.padding(end = if (arrow) 2.dp else 10.dp),
@@ -214,21 +209,16 @@ internal fun OnlinePluginManageSection() {
     }
 
     confirmUninstall?.let { m ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmUninstall = null },
-            title = { BasicText("卸载插件") },
-            text = { BasicText("确定卸载「${m.name}」？本地凭据一并清除。") },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    com.smartisan.music.online.plugin.PluginManager.uninstall(appCtx, m.id)
-                    com.smartisan.music.online.SourceRegistry.unregister(m.id)
-                    confirmUninstall = null
-                    refresh++
-                }) { BasicText("卸载") }
+        OnlineConfirmDialog(
+            title = "卸载插件",
+            message = "确定卸载「${m.name}」？本地凭据一并清除。",
+            confirmLabel = "卸载",
+            onConfirm = {
+                com.smartisan.music.online.plugin.PluginManager.uninstall(appCtx, m.id)
+                com.smartisan.music.online.SourceRegistry.unregister(m.id)
+                refresh++
             },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmUninstall = null }) { BasicText("取消") }
-            },
+            onDismiss = { confirmUninstall = null },
         )
     }
 }
