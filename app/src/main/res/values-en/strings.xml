@@ -242,6 +242,7 @@
     </plurals>
     <string name="bottom_tab_layout_summary">%1$s, %2$s</string>
     <string name="navigation_editor_title">Drag icons to change feature positions</string>
+    <string name="navigation_editor_online_hint">Online platforms (tap to add/remove from dock, long-press drag to reorder)</string>
     <string name="navigation_editor_open_action">Edit navigation order</string>
     <string name="navigation_editor_bottom_item_description">%1$s, in the navigation bar</string>
     <string name="navigation_editor_overflow_item_description">%1$s, in More</string>
