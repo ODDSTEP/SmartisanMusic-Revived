@@ -23,9 +23,7 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 
 > **当前版本：1.5.1（versionCode 124）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。研发数据（App「设置→支持开发者」自动拉取）见 [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats)，开发历史见 [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history)。
 >
-> 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**）。关于「我们和上游有什么区别」，有两份不同维度的文档，请勿混为一谈：
-> - **[EVOLUTION.md](EVOLUTION.md)** — 相较于上游 0.3.0 的**进化/净增量**：我们在这个起点之上比它多做了什么（发烧音频栈、USB 独占、DSD/BASS 转码、诊断模块、元数据治理等）。
-> - **[CHANGELOG.md](CHANGELOG.md)** — 每个版本对使用者可见的变化。
+> 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**），在此基础上重做了界面与播放链路。每个版本对使用者可见的变化见 **[CHANGELOG.md](CHANGELOG.md)**。
 
 ## 相较原版的改进
 
@@ -111,7 +109,7 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 | 在线源 | OkHttp `4.12.0`、zxing `3.5.3`（扫码登录）、LuaJ `3.0.1`（Lazer 兼容插件运行时） |
 | SDK | `minSdk 27` / `targetSdk 36` / `compileSdk 37` |
 
-页面按功能组织，公共 Smartisan 组件负责资源绘制和交互；包边界与状态归属见 [UI 架构](docs/ui-architecture.md)。
+页面按功能组织，公共 Smartisan 组件负责资源绘制和交互。
 
 ## 发烧音频能力
 
@@ -148,7 +146,7 @@ export SMARTISAN_KEY_PASS=<key 密码>
 
 Release APK 位于 `app/build/outputs/apk/release/`，文件名 `ChuiziMusic-<versionName>.apk`，版本由 [app/build.gradle.kts](app/build.gradle.kts) 定义。自己的密钥只影响你本机签名，与任何上游版本无关。
 
-Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条命令不执行设备测试。更多文档见 [docs](docs/)（软件介绍与使用说明、UI 架构、Compose 迁移记录）。
+Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条命令不执行设备测试。完整的使用说明见 [docs/锤子音乐-软件介绍与使用说明.html](docs/锤子音乐-软件介绍与使用说明.html)。
 
 ## 许可证
 
