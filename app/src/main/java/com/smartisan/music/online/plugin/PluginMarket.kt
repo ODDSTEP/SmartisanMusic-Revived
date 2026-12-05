@@ -92,7 +92,8 @@ object PluginMarket {
     }.getOrDefault(emptyList())
 
     /**
-     * [V159·原生源仓库] 拉取自有 GitHub 源仓库的 catalog。与 Lazer 市场 schema 基本一致，
+     * [V160·架构纠偏] 拉取自有 GitHub 源仓库的 catalog。这里托管的是 Lazer 兼容社区插件 ZIP，
+     * 不是 Kotlin 原生源（原生源=随 App 内置的 BiliSource/NeteaseSource）。与 Lazer 市场 schema 基本一致，
      * 复用 [parse]；条目已带 download(绝对 URL)/sha256/platforms/tags，校验与安装逻辑不变。
      * 失败返回空列表（不阻断 Lazer 市场）。
      */
@@ -105,7 +106,7 @@ object PluginMarket {
             }
         }
         val entries = parse(resp.body)
-        AppLog.i(TAG, "自有源仓库 catalog: ${entries.size} 个原生源")
+        AppLog.i(TAG, "自有源仓库 catalog: ${entries.size} 个 Lazer 兼容社区插件（非 Kotlin 原生源）")
         entries
     }
 
