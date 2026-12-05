@@ -94,10 +94,14 @@ internal fun SmartisanBottomTabItem(
             ),
             contentDescription = null,
             modifier =
-                Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
+                // [V160·底栏图标尺寸统一] 本地 tabbar_* PNG 是 80×80 nodpi（intrinsic 80dp），
+                // 在线平台图标是 36dp vector；Image 无 size 约束时各自按 intrinsic 绘制，导致
+                // 新做的在线平台图标明显比本地项大。统一锁到标准图标尺寸 36dp，两类项同构。
+                Modifier.size(dimensionResource(R.dimen.standard_icon_size))
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
         )
         Spacer(Modifier.height(dimensionResource(R.dimen.smartisan_switch_bar_drawablePadding)))
         BasicText(
