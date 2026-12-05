@@ -28,7 +28,6 @@ USB 独占、零损失、硬件音量、DSD 等行为与具体硬件强相关，
 ## 代码约定
 
 - 业务代码使用 Kotlin，UI 使用 Jetpack Compose；
-- 包边界与状态归属见 [docs/ui-architecture.md](docs/ui-architecture.md)；
 - 构建配置见 `app/build.gradle.kts`，版本号与构建标识集中在那里；
 - 请勿在代码中写入任何签名密钥、口令或个人路径；相关配置一律走环境变量。
 
