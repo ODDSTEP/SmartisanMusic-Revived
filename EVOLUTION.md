@@ -56,6 +56,18 @@
 - `ChuiziCustomNotificationProvider`、`PlaybackNotification` —— 自定义媒体通知（白边/高度/模式键/点击去向多轮打磨）。
 - 隐藏场景体系、多选、滑动操作、播放统计等在原版基础上按现代触摸与生命周期重做。
 
+## 五点五、在线音乐（上游 0.3.0 完全无 online 模块）
+
+上游 0.3.0 是纯本地播放器，没有任何在线音源、登录、插件或网络能力。本项目新增整个 `online` 顶层模块：
+
+- **双原生源**：`BiliSource`、`NeteaseSource`（及 `BiliWbiSigner`、`BiliIdConverter`、`NeteaseCrypto`）以 Kotlin 随包内置，支持搜索、歌单、收藏夹、在线取流、扫码 / Cookie 登录与收藏夹管理；`SourceRegistry` 做同名去重与原生优先。
+- **在线播放桥**：`OnlinePlaybackBridge`、`OnlineStreamCache`、`OnlineScrobbler` —— 并发取流保序、丢弃过期请求、失败明确报错、后台原位换真身入队、流落盘缓存。
+- **字幕歌词**：B站字幕 `from` 时间轴转 `[mm:ss.xx]`，`NowPlayingLyricsRepository` 的在线歌词管道与本地内嵌歌词共用逐行/逐字渲染。
+- **Lazer 兼容插件体系**：`PluginManager`、`PluginRuntime`、`Lua53Compat`、`PluginHostApi`、`PluginMarket` —— 社区 Lua 插件市场；原生源代码由 `SourceRepoPage` 在 App 内 WebView 展示。
+- **在线 UI**：`OnlineMusicPage`、`OnlinePlatformPage`、`CollectionDetailPage`、`FavoriteManagerSheet`、`OnlineLoginAndCollection` 等完整页面组。
+
+> 在线源依赖第三方平台公开接口，受平台风控 / 网络环境影响；沙箱无账号且接口被风控，本轮无真机在线播放验证，实际效果以用户真机回传为准。
+
 ## 六、工程与架构
 
 - 依赖升级到 Kotlin 2.4 / AGP 9.2 / Media3 1.10 / Compose，minSdk 27；三包收敛为单包三引擎。
