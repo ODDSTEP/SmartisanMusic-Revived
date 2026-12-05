@@ -275,12 +275,14 @@ class V140ContractTest {
         val p = read("playback/PlaybackService.kt")
         assertTrue("须有切引擎独占重建方法",
             p.contains("fun restoreExclusiveAfterEngineChange()"))
+        // [审计整改·阶段三#15] 方法体迁至 PlaybackEngineDelegate，判据随迁（行为强度不变）。
+        val engine = read("playback/PlaybackEngineDelegate.kt")
         assertTrue("权限丢失时须调 UsbDac.ensure 重弹授权框",
-            p.contains("UsbDac.ensure(applicationContext)"))
+            engine.contains("UsbDac.ensure(applicationContext)"))
         assertTrue("拿到权限后须重建独占",
-            p.contains("refreshUsbRoute(prefChanged = true)"))
+            engine.contains("refreshUsbRoute(prefChanged = true)"))
         assertTrue("须轮询等 DAC 重枚举（非一次性 600ms）",
-            p.contains("findDac(it)") && p.contains("maxAttempts"))
+            engine.contains("findDac(it)") && engine.contains("maxAttempts"))
     }
 
     // ===== [1.4.43 第三轮] 真机反馈 8 类问题（③联网研究另议，本轮改 5 项）=====
@@ -338,7 +340,8 @@ class V140ContractTest {
     /** ⑥⑦ 切引擎 1004：新 player 须用独立 LoadControl，不复用旧实例（looper 冲突）。 */
     @Test
     fun `切引擎重建用独立LoadControl根治1004`() {
-        val p = read("playback/PlaybackService.kt")
+        // [审计整改·阶段三#15] 引擎重建方法体迁至 PlaybackEngineDelegate，判据随迁（强度不变）。
+        val p = read("playback/PlaybackEngineDelegate.kt")
         assertTrue("切引擎须新建 DefaultAllocator",
             p.contains("val newAllocator ="))
         assertTrue("切引擎须新建独立 TunableLoadControl",
