@@ -878,6 +878,16 @@ internal fun SettingsRootPage(
                 descOff = R.string.remember_song_scroll_desc_off,
             )
         }
+        // [1.4.47·账号集中管理] 在线音乐账号（登录/退出）从平台页移入设置页统一区。
+        SettingsSection(R.string.online_music) {
+            com.smartisan.music.online.ui.OnlineAccountsSection()
+        }
+        // [1.4.47·插件管理] 已装插件的启用/停用/卸载：默认开可关，用户只用原生源时可全关。
+        SettingsSection(R.string.online_plugin_manage) {
+            com.smartisan.music.online.ui.OnlinePluginManageSection()
+        }
+        // [V163·卡片重排] 诊断与日志从原位置移到「插件管理」与「关于」之间；
+        // 转码缓存项已迁入「关于」卡片；本卡新增「日志缓存」行（见下）。
         SettingsSection(R.string.settings_section_diagnostics) {
             SettingsValueRow(
                 R.string.export_logs,
@@ -901,50 +911,44 @@ internal fun SettingsRootPage(
                     }
                 },
             )
-            // 转码缓存管理（1.2.16 方案 D）：显示占用 + 一键清理
-            var transcodeCacheSize by remember { mutableStateOf(0L) }
-            var transcodeCacheRefresh by remember { mutableStateOf(0) }
-            var showTranscodeCacheClear by remember { mutableStateOf(false) }
-            LaunchedEffect(transcodeCacheRefresh) {
-                transcodeCacheSize = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.smartisan.music.playback.ApeTranscoder.cacheSizeBytes(context)
+            // [V163] 日志缓存：右侧蓝字显示当前日志占用，点击弹二次确认后清空。
+            var logCacheSize by remember { mutableStateOf(0L) }
+            var logCacheRefresh by remember { mutableStateOf(0) }
+            var showLogCacheClear by remember { mutableStateOf(false) }
+            LaunchedEffect(logCacheRefresh, active) {
+                if (active) {
+                    logCacheSize = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.smartisan.music.diagnostics.AppLog.logsSizeBytes()
+                    }
                 }
             }
             SettingsValueRow(
-                R.string.transcode_cache,
-                android.text.format.Formatter.formatShortFileSize(context, transcodeCacheSize),
+                R.string.log_cache,
+                android.text.format.Formatter.formatShortFileSize(context, logCacheSize),
                 true,
                 RowShape.Bottom,
-                { showTranscodeCacheClear = true },
+                { showLogCacheClear = true },
             )
-            if (showTranscodeCacheClear) {
+            if (showLogCacheClear) {
                 SmartisanDeleteConfirmation(
-                    stringResource(R.string.transcode_cache_clear_confirm),
-                    { showTranscodeCacheClear = false },
+                    stringResource(R.string.log_cache_clear_confirm),
+                    { showLogCacheClear = false },
                     {
-                        showTranscodeCacheClear = false
+                        showLogCacheClear = false
                         scope.launch {
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                com.smartisan.music.playback.ApeTranscoder.clearCache(context)
+                                com.smartisan.music.diagnostics.AppLog.clearLogs()
                             }
-                            transcodeCacheRefresh++
+                            logCacheRefresh++
                             android.widget.Toast.makeText(
                                 context,
-                                R.string.transcode_cache_cleared,
+                                R.string.log_cache_cleared,
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
                         }
                     },
                 )
             }
-        }
-        // [1.4.47·账号集中管理] 在线音乐账号（登录/退出）从平台页移入设置页统一区。
-        SettingsSection(R.string.online_music) {
-            com.smartisan.music.online.ui.OnlineAccountsSection()
-        }
-        // [1.4.47·插件管理] 已装插件的启用/停用/卸载：默认开可关，用户只用原生源时可全关。
-        SettingsSection(R.string.online_plugin_manage) {
-            com.smartisan.music.online.ui.OnlinePluginManageSection()
         }
         // [1.4.46·关于移入设置] 原"更多→关于"二级页改为设置主页内的卡片标题，
         // 卡内以选项形式直接放当前版本/检查更新/GitHub，点击即检查或跳仓库。
