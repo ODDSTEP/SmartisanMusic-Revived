@@ -70,15 +70,15 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 - 删除歌曲时，Android 11 及以上使用系统批量确认，Android 10 使用单文件授权；Android 8.1 和 Android 9 仅在用户确认删除后申请 `WRITE_EXTERNAL_STORAGE`，再通过 MediaStore 执行删除。
 - 应用不申请修改系统设置、定位、相机、麦克风、通讯录、短信、悬浮窗或无障碍权限。
 
-## 真机截图
+## 界面预览
+
+> 说明：以下图片由本项目自身的 Compose 代码通过 Roborazzi（Robolectric Native Graphics）在 JVM 上渲染生成，是「应用界面样式预览」，**不是真机截图**；不包含真实专辑封面或音乐内容，字体/系统状态栏以真机为准。渲染脚本见 。
 
 <p align="center">
-  <img src="docs/images/screenshot-playback.jpg" width="200" alt="锤子音乐播放页面" />
-  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="锤子音乐歌词页面" />
-  <img src="docs/images/screenshot-albums.jpg" width="200" alt="锤子音乐专辑页面" />
+  <img src="docs/images/screenshot-playback.jpg" width="200" alt="锤子音乐播放页面预览" />
+  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="锤子音乐歌词页面预览" />
+  <img src="docs/images/screenshot-albums.jpg" width="200" alt="锤子音乐专辑页面预览" />
 </p>
-
-截图中展示的专辑封面、艺人信息和音乐内容版权归原权利人所有，仅用于展示应用界面效果。
 
 ## 技术栈
 
