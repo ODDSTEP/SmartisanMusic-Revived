@@ -17,7 +17,10 @@ import java.io.File
  */
 object UpdateInstaller {
     private const val TAG = "UpdateInstaller"
-    const val AUTHORITY_SUFFIX = ".update_fileprovider"
+    // [V162·解析软件包根治] 全 App 只用单一 FileProvider（.fileprovider）。
+    // 旧值 ".update_fileprovider" 与日志/诊断两个 provider 同为 FileProvider 类，
+    // 真机上系统把安装 URI 路由到 logfileprovider → authority 校验失败 → 解析软件包失败。
+    const val AUTHORITY_SUFFIX = ".fileprovider"
 
     sealed class InstallResult {
         object Launched : InstallResult()
