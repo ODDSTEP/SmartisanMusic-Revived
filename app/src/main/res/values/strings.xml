@@ -144,8 +144,8 @@
     <string name="sponsor_alipay">支付宝</string>
     <string name="sponsor_qr_tip">点击二维码看大图，用微信/支付宝扫一扫转账</string>
     <string name="sponsor_qr_desc">收款二维码</string>
-    <string name="sponsor_open_wechat">打开微信，自己输入金额转账 ›</string>
-    <string name="sponsor_open_alipay">打开支付宝，自己输入金额转账 ›</string>
+    <string name="sponsor_open_wechat">复制微信收款链接（再用微信打开/扫码）›</string>
+    <string name="sponsor_open_alipay">打开支付宝收款页 ›</string>
     <string name="select_action">选择操作</string>
     <string name="cancel">取消</string>
     <string name="not_set">未设置</string>
