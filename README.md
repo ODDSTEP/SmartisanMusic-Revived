@@ -72,7 +72,7 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 
 ## 界面预览
 
-> 说明：以下图片由本项目自身的 Compose 代码通过 Roborazzi（Robolectric Native Graphics）在 JVM 上渲染生成，是「应用界面样式预览」，**不是真机截图**；不包含真实专辑封面或音乐内容，字体/系统状态栏以真机为准。渲染脚本见 。
+> 说明：以下图片由本项目自身的 Compose 代码通过 Roborazzi（Robolectric Native Graphics）在 JVM 上渲染生成，是「应用界面样式预览」，**不是真机截图**；不包含真实专辑封面或音乐内容，字体/系统状态栏以真机为准。渲染脚本见 app/src/test/java/com/smartisan/music/ui/components/RealComponentCaptureTest.kt。
 
 <p align="center">
   <img src="docs/images/screenshot-playback.jpg" width="200" alt="锤子音乐播放页面预览" />
