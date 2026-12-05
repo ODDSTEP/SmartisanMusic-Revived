@@ -420,14 +420,36 @@ class BiliSource(private val context: Context) : OnlineSource {
 
     // ---- 播放直链（DASH 音频，FLAC 优先） ----
     override suspend fun stream(track: OnlineTrack): OnlineResult<OnlineTrack> = withContext(Dispatchers.IO) {
-        val (bvid, cid) = parseId(track.id)
+        val (bvid, idCid) = parseId(track.id)
         if (bvid.isEmpty()) return@withContext OnlineResult.Error("无效视频 ID")
+        // [V160·-400根治] playurl 强制需要 cid。收藏夹列表接口 /x/v3/fav/resource/list 返回的
+        // medias[].cid 常为 0，trackFromFavItem 只能生成纯 bvid（无 ":cid"）；旧 stream 只带 bvid
+        // 不带 cid → B站直接回 {"code":-400,"message":"请求错误"}，全部曲目被跳过（真机日志铁证
+        // 18 首全 -400/成功 0，尽管已装 v1.4.51 的 WBI+buvid+Referer 三修）。
+        // lazer/PiliPlus 的取流都先按 bvid 调 view 拿真实 cid 再 playurl，这里对齐。
+        val cid: String = if (idCid.isNotEmpty() && idCid != "0") {
+            idCid
+        } else {
+            val view = when (val r = plainGet("/x/web-interface/view", "bvid=$bvid")) {
+                is OnlineResult.Success -> r.data
+                is OnlineResult.Error -> {
+                    AppLog.w(TAG, "取 cid 失败 bvid=$bvid reason=${r.reason}")
+                    return@withContext OnlineResult.Error(r.reason)
+                }
+            }
+            val c = view.optLong("cid").toString()
+            if (c == "0" || c.isEmpty()) {
+                AppLog.w(TAG, "view 无有效 cid bvid=$bvid")
+                return@withContext OnlineResult.Error("无法获取视频 cid（$bvid）")
+            }
+            AppLog.i(TAG, "view 补 cid 成功 bvid=$bvid")
+            c
+        }
         // [V157·412根治] playurl 改走 WBI 签名（signedGet 内含访客指纹+失效重试），
         // 旧代码用裸 GET 无 w_rid/wts + 无 buvid → B站 WAF 直接 HTTP 412，收藏夹曲目全被跳过。
         val params = mutableMapOf(
-            "bvid" to bvid, "qn" to "80", "fnval" to "4048", "fnver" to "0", "fourk" to "1",
+            "bvid" to bvid, "cid" to cid, "qn" to "80", "fnval" to "4048", "fnver" to "0", "fourk" to "1",
         )
-        if (cid.isNotEmpty()) params["cid"] = cid
         // Referer 精确到视频页（WAF 校验 Referer 与目标视频一致，只到主域部分环境回 412）
         val videoReferer = "$REFERER/video/$bvid"
         val data = when (val r = signedGet("/x/player/playurl", params, referer = videoReferer)) {
