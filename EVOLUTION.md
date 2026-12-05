@@ -8,7 +8,7 @@
 
 | | 上游 0.3.0（fork 起点） | 本项目当前 |
 |---|---|---|
-| versionName / versionCode | 0.3.0 / 6 | 1.4.49 / 113 |
+| versionName / versionCode | 0.3.0 / 6 | 1.4.53 / 117 |
 | applicationId | `app.smartisanmusic.revived` | `cn.chuizi.music` |
 | 主源码文件数（kt/java） | 158 | 约 360 |
 | 原生库（jniLibs） | 无 | BASS + BASS FX/MIX/FLAC + ffmpeg 全家桶 |
