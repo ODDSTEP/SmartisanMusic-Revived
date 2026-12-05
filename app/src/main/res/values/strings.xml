@@ -235,6 +235,7 @@
     </plurals>
     <string name="bottom_tab_layout_summary">%1$s，%2$s</string>
     <string name="navigation_editor_title">拖动图标来更改功能的位置</string>
+    <string name="navigation_editor_online_hint">在线音乐平台（点击加入/移出底栏，长按拖动调整顺序）</string>
     <string name="navigation_editor_open_action">编辑导航栏顺序</string>
     <string name="navigation_editor_bottom_item_description">%1$s，位于导航栏</string>
     <string name="navigation_editor_overflow_item_description">%1$s，位于更多</string>
