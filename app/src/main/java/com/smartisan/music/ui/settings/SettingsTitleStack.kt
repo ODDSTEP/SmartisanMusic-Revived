@@ -52,6 +52,7 @@ internal fun SettingsTitleStack(
                             SettingsSecondaryPage.AppIcon -> R.string.app_icon
                             SettingsSecondaryPage.About -> R.string.update_about_group
                             SettingsSecondaryPage.OnlineMusic -> R.string.online_music
+                            SettingsSecondaryPage.Sponsor -> R.string.sponsor_title
                         }
                     ),
                     navigationIcon =
