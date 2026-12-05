@@ -24,6 +24,8 @@ internal fun PlaybackMoreActionOverlays(
     onShareClick: () -> Unit,
     onSleepTimerClick: () -> Unit,
     onLyricsToggle: () -> Unit,
+    // [V165] 本地曲目：打开歌词设置
+    onLyricsManage: () -> Unit = {},
     onScratchToggle: () -> Unit,
     onDeleteClick: () -> Unit,
     onDismissMorePanel: () -> Unit,
@@ -52,6 +54,7 @@ internal fun PlaybackMoreActionOverlays(
                 onFavoriteToggle = onFavoriteToggle,
                 onShareClick = onShareClick,
                 onLyricsToggle = onLyricsToggle,
+                onLyricsManage = onLyricsManage,
                 onSleepTimerClick = onSleepTimerClick,
                 onScratchToggle = onScratchToggle,
                 onDeleteClick = onDeleteClick,
