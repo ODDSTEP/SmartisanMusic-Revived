@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
     // [效果验证] Roborazzi 快照测试插件
     alias(libs.plugins.roborazzi)
 }
@@ -40,8 +41,9 @@ android {
         // [1.4.53] V161 真机反馈根治首次编进 APK：B站流403带Cookie下载 / 在线页标准列表式UI /
         //   原生源仓库App内页 / 收藏夹弹窗标准样式 / 右侧拖拽条防误触三点菜单。
         // 1.4.52 已出包（116），本轮递增到 117。
-        versionCode = 119
-        versionName = "1.4.55"
+        // [V168] 研发数据累加 + App 内展示/GitHub 同步 + 界面预览图 + 文档统一。
+        versionCode = 120
+        versionName = "1.4.56"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
@@ -178,6 +180,10 @@ androidComponents {
 }
 
 dependencies {
+    // [架构升级] Hilt 2.58（AGP 9 / KSP2 兼容），先接入 Android 入口与 domain 使用点。
+    implementation(project(":core:domain"))
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)
