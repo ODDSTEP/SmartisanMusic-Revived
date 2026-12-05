@@ -131,12 +131,13 @@ internal fun PlaybackVisualStage(
                     .height(turntableWidth * PlaybackVisualStageHeightToWidthRatio)
         ) {
             PressedDrawableButton(
-                // [V166] 开关开启：三点键换成歌词键（同款圆形按压样式，歌词图标缩到 50%），
-                // 点击行为在播放页 onMoreClick 里改为直开歌词管理，不再弹「选择操作」菜单。
-                normalRes = if (moreIconAsLyrics) R.drawable.more_lyrics_btn else R.drawable.more_btn,
-                pressedRes = if (moreIconAsLyrics) R.drawable.more_lyrics_btn_down else R.drawable.more_btn_down,
+                // [V167] 用户明确要求：只有「大播放页正在查看歌词」时，三点键才变歌词键；
+                // 非歌词页一律保持原「更多」菜单。V166 曾一刀切替换，属未按要求做。
+                // 图标用 sun_btn 同款圆底合成，颜色/透明度/大小与屏幕常亮键完全一致。
+                normalRes = if (moreIconAsLyrics && isLyricsPage) R.drawable.more_lyrics_btn else R.drawable.more_btn,
+                pressedRes = if (moreIconAsLyrics && isLyricsPage) R.drawable.more_lyrics_btn_down else R.drawable.more_btn_down,
                 contentDescription = stringResource(
-                    if (moreIconAsLyrics) R.string.player_more_as_lyrics else R.string.player_more_actions
+                    if (moreIconAsLyrics && isLyricsPage) R.string.player_more_as_lyrics else R.string.player_more_actions
                 ),
                 modifier =
                     Modifier.align(Alignment.TopStart)
@@ -433,7 +434,7 @@ private fun PlaybackCoverPage(
         if (coverDragMode == CoverDragMode.DiscScratch) {
             ScratchCycleDurationMs
         } else {
-            PlaybackDiscCycleDurationMs
+            PlaybackDiscCycleDurationMs.toFloat()
         }
 
     Box(modifier = modifier) {
