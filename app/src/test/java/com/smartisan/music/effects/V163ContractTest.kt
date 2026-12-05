@@ -32,12 +32,18 @@ class V163ContractTest {
 
     @Test
     fun `错歌根治_起播点按成功项原索引映射`() {
-        assertTrue("须保留原始索引 Prepared.originalIndex",
+        // [V166 架构升级] V163 的 indexOfFirst 映射被真机证明是表因——被点曲目在并发批次里
+        // 失败被跳过后 map 仍顺延播了别的歌。V166 改为「被点曲目独占取流+恒占队首 index0」。
+        // 断言随真相源更新（V163 的 Prepared.originalIndex 仍用于其余曲目并发补队，保留）。
+        assertTrue("须保留原始索引 Prepared.originalIndex（其余曲目补队用）",
             bridge.contains("originalIndex"))
-        assertTrue("起播点须用 indexOfFirst 映射原始 startIndex",
-            bridge.contains("indexOfFirst { it.originalIndex >= request.startIndex"))
-        assertTrue("不得再用旧的点位 coerceIn 直接定位",
-            !bridge.contains("request.startIndex.coerceIn"))
+        assertTrue("V166 起播点须恒为 0",
+            bridge.contains("controller.setMediaItems(items, 0, 0L)"))
+        assertTrue("V166 被点曲目须独占取流",
+            bridge.contains("val targetItem = prepareItem("))
+        // [V167] 失败即整批停止翻车（在线队列起播=0），改为顺延其它可播曲目 + onNotice 明确通知。
+        assertTrue("V167 被点曲目失败须顺延且明确通知",
+            bridge.contains("onNotice?.invoke") && bridge.contains("已为你播放其它可播曲目"))
     }
 
     @Test
@@ -83,8 +89,9 @@ class V163ContractTest {
         assertTrue("关于卡片须有转码缓存清理确认", about.contains("transcode_cache_clear_confirm"))
         assertTrue("诊断卡片不得再含转码缓存项",
             !settings.contains("R.string.transcode_cache"))
-        assertTrue("关于卡片行数须含转码缓存（常规5行）",
-            about.contains("val rowCount = 5 + if (available != null) 2 else 0"))
+        // [V166] 关于卡片新增「支持开发者」行，常规行数由 5 → 6（有更新 7 → 8）。
+        assertTrue("关于卡片行数须含转码缓存+赞助行（V166 常规6行）",
+            about.contains("val rowCount = 6 + if (available != null) 2 else 0"))
     }
 
     @Test
