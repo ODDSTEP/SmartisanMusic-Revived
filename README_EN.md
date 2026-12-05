@@ -73,6 +73,8 @@ Playback and library functions are fully offline: no songs, artwork, lyrics or l
 
 ## Screenshots
 
+> Real-device screenshots from v1.4.56 (1080×2400, light theme), showing the vinyl playback screen, line-by-line highlighted lyrics, and the albums library grid. Provided from an actual device — not code-rendered previews.
+
 <p align="center">
   <img src="docs/images/screenshot-playback.jpg" width="200" alt="Smartisan Music playback screen" />
   <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="Smartisan Music lyrics screen" />
@@ -149,7 +151,7 @@ Implementation and debugging also drew on the following open-source projects and
 **UI / color / testing**
 
 - [md3e-frontend accessibility notes](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) — reference for the dark-mode contrast and color consistency spec.
-- [Roborazzi](https://github.com/takahirom/roborazzi) — renders the UI preview images on the JVM (Robolectric Native Graphics).
+- [Roborazzi](https://github.com/takahirom/roborazzi) — used during development to render Compose UI on the JVM (Robolectric Native Graphics) as a no-device fallback; the screenshots shown above are from a real device.
 
 These projects are used under their respective licenses; the app code is an independent implementation (with the explicitly vendored libsamplerate, whose BSD notice is retained).
 
