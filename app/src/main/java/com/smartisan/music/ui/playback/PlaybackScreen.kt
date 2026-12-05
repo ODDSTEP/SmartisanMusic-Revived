@@ -63,6 +63,8 @@ import com.smartisan.music.playback.EmbeddedLyrics
 import com.smartisan.music.playback.LocalAudioLibrary
 import com.smartisan.music.playback.LocalPlaybackController
 import com.smartisan.music.playback.PlaybackIntentAudit
+import com.smartisan.music.playback.ScratchSoundController
+import com.smartisan.music.playback.VinylPopcornSoundController
 import com.smartisan.music.playback.PopcornScheduler
 import com.smartisan.music.playback.NowPlayingLyricsRepository
 import com.smartisan.music.playback.PlaybackFormatBus
@@ -1142,8 +1144,11 @@ fun PlaybackScreen(
                     discManualRotationOffsetDegrees = discManualRotationOffsetDegrees,
                     mediaId = state.mediaItem?.mediaId,
                     onMoreClick = {
-                        // [V166] 开关开启：唱盘左上键直连「设置歌词」，等效点选择操作菜单的设置歌词项。
-                        if (playbackSettings.moreIconAsLyricsEnabled) {
+                        // [V167] 仅在「正在查看歌词」+ 开关开启时，唱盘左上键才直连「设置歌词」；
+                        // 非歌词页保持原「选择操作」菜单（V166 一刀切替换已被用户指出）。
+                        if (playbackSettings.moreIconAsLyricsEnabled &&
+                            currentVisualPage == com.smartisan.music.ui.playback.PlaybackVisualPage.Lyrics
+                        ) {
                             if (currentMediaId?.let {
                                     com.smartisan.music.online.OnlinePlaybackBridge.isOnline(it)
                                 } == true
