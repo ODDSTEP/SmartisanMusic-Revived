@@ -1,6 +1,7 @@
 package com.smartisan.music.data.settings
 
 import android.content.Context
+import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,26 +24,12 @@ object EngineModeStore {
 
     enum class Mode(
         val id: String,
-        val label: String,
-        val summary: String,
         val labelRes: Int,
         val summaryRes: Int,
     ) {
-        OFFICIAL(
-            "official", "双路正式版（推荐）",
-            "常见格式直读零缓存，冷门格式/USB独占自解码，功能最全",
-            R.string.engine_official, R.string.engine_official_summary,
-        ),
-        DIRECT(
-            "direct", "系统直读",
-            "真·系统MediaPlayer出声，零缓存；无USB独占/DSP/浮点WAV",
-            R.string.engine_direct, R.string.engine_direct_summary,
-        ),
-        STREAM(
-            "stream", "流式解码",
-            "冷门格式ffmpeg边解边喂PCM不落盘；seek竞态待实机",
-            R.string.engine_stream, R.string.engine_stream_summary,
-        ),
+        OFFICIAL("official", R.string.engine_official, R.string.engine_official_summary),
+        DIRECT("direct", R.string.engine_direct, R.string.engine_direct_summary),
+        STREAM("stream", R.string.engine_stream, R.string.engine_stream_summary),
     }
 
     private const val PrefName = "engine_mode_settings"
@@ -70,8 +57,11 @@ object EngineModeStore {
         // [1.4.29·R127] 必须 commit：切引擎后播放内核重建，1.4.28 因跨线程崩溃在写入后
         // 20ms 就挂，apply() 的异步落盘没完成 → 重启读回旧引擎，用户看到"切了没生效"。
         // 切引擎是低频操作，几十毫秒同步写盘远好过设置丢失。
+        val old = _mode.value
         prefs(context).edit().putString(KeyMode, mode.id).commit()
         _mode.value = mode
+        // 切引擎会销毁重建 Player，必须在日志里能看到「谁在什么时候切成了什么」。
+        AppLog.state("SET", "切换播放引擎", "EngineModeStore.set", mapOf("old" to old.id, "new" to mode.id))
     }
 
     /** [1.4.25·R67a] 切引擎恢复后自动播放开关。 */
@@ -79,6 +69,7 @@ object EngineModeStore {
         // [1.4.29·R127] 同 set()：与切引擎同一流程，崩溃后必须保留用户选择。
         prefs(context).edit().putBoolean(KeyRestoreAutoPlay, enabled).commit()
         _restoreAutoPlay.value = enabled
+        AppLog.state("SET", "切引擎后自动播放", "EngineModeStore.setRestoreAutoPlay", mapOf("new" to enabled))
     }
 
     private fun prefs(context: Context) =
