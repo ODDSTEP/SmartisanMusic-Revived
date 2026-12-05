@@ -286,9 +286,22 @@ fun AboutSectionRows() {
     var statusText by remember { mutableStateOf("") }
     var available by remember { mutableStateOf<ReleaseInfo?>(null) }
     var progress by remember { mutableIntStateOf(-1) }
-    // [V160·关于卡片按标准重做] 行数随“有更新”动态变化：常规 4 行；有更新时多
-    // 「跳过此版本」「用浏览器下载」两行 → 6 行，顶/中/底圆角连成一张标准卡。
-    val rowCount = 4 + if (available != null) 2 else 0
+    // [V160·关于卡片按标准重做] 行数随“有更新”动态变化：常规 5 行；有更新时多
+    // 「跳过此版本」「用浏览器下载」两行 → 7 行，顶/中/底圆角连成一张标准卡。
+    // [V163·转码缓存迁入关于] 末行由「全部版本」腾给「转码缓存」，常规 5 / 有更新 7。
+    val rowCount = 5 + if (available != null) 2 else 0
+
+    // [V163] 转码缓存占用（原诊断卡片项迁入关于卡片）：显示占用 + 二次确认清理。
+    val contextForCache = LocalContext.current
+    val cacheScope = rememberCoroutineScope()
+    var transcodeCacheSize by remember { mutableStateOf(0L) }
+    var transcodeCacheRefresh by remember { mutableStateOf(0) }
+    var showTranscodeCacheClear by remember { mutableStateOf(false) }
+    LaunchedEffect(transcodeCacheRefresh) {
+        transcodeCacheSize = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.smartisan.music.playback.ApeTranscoder.cacheSizeBytes(contextForCache)
+        }
+    }
 
     // [V160] 每一行都复用设置页标准 SettingsRow + RowShape + StandardRowValue，
     // 与「在线音乐/插件管理/通用设置」等卡片完全同构（白底卡 + 固定行高 + 蓝字箭头），
@@ -416,13 +429,50 @@ fun AboutSectionRows() {
     SettingsRow(
         R.string.update_open_releases,
         null,
-        RowShape.at(rowCount - 1, rowCount),
+        RowShape.at(rowCount - 2, rowCount),
         true,
         srcReleases,
         Modifier.clickable(srcReleases, null, onClick = smartisanClick { openUrl(context, UpdateChecker.RELEASES_URL) }),
         titleText = stringResource(R.string.update_open_releases),
     ) {
         StandardRowValue("", arrow = true)
+    }
+
+    // [V163·转码缓存迁入关于] 末行：显示占用 + 点击二次确认清理（复用标准 SettingsRow）。
+    val srcCache = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.transcode_cache,
+        null,
+        RowShape.at(rowCount - 1, rowCount),
+        true,
+        srcCache,
+        Modifier.clickable(srcCache, null, onClick = smartisanClick { showTranscodeCacheClear = true }),
+        titleText = stringResource(R.string.transcode_cache),
+    ) {
+        StandardRowValue(
+            android.text.format.Formatter.formatShortFileSize(contextForCache, transcodeCacheSize),
+            arrow = true,
+        )
+    }
+    if (showTranscodeCacheClear) {
+        com.smartisan.music.ui.components.SmartisanDeleteConfirmation(
+            stringResource(R.string.transcode_cache_clear_confirm),
+            { showTranscodeCacheClear = false },
+            {
+                showTranscodeCacheClear = false
+                cacheScope.launch {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.smartisan.music.playback.ApeTranscoder.clearCache(contextForCache)
+                    }
+                    transcodeCacheRefresh++
+                    android.widget.Toast.makeText(
+                        contextForCache,
+                        R.string.transcode_cache_cleared,
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
     }
 }
 
