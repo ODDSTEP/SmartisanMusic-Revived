@@ -21,7 +21,7 @@
 
 Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为视觉与交互基准，使用现代 Android 技术栈重新实现这款本地音乐播放器。界面全部采用 Jetpack Compose，通过自定义 Smartisan 组件延续原有的拟物质感、布局比例与动画节奏；媒体扫描、后台播放、队列、收藏、播放列表和数据持久化则全部基于公开 Android API 重写。应用只读取和播放设备上的音频文件，不内置内容曲库、账号体系或媒体分发服务。
 
-> **当前版本：1.4.55（versionCode 119）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。
+> **当前版本：1.4.56（versionCode 120）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。研发数据（App「设置→支持开发者」自动拉取）见 [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats)，开发历史见 [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history)。
 >
 > 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**）。关于「我们和上游有什么区别」，有两份不同维度的文档，请勿混为一谈：
 > - **[EVOLUTION.md](EVOLUTION.md)** — 相较于上游 0.3.0 的**进化/净增量**：我们在这个起点之上比它多做了什么（发烧音频栈、USB 独占、DSD/BASS 转码、诊断模块、元数据治理等）。
@@ -59,13 +59,15 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 - 睡眠定时和系统音量控制
 - 外部音频打开、音频文件分享和 MediaStore 媒体删除
 - 自定义艺术家分隔符、底部导航顺序与固定项，以及应用图标
+- 「设置 → 支持开发者」展示研发数据统计，内置数据打底、冷启动自动从公开数据仓库拉取，可手动刷新（App 本体无 `INTERNET` 权限说明见下节；该拉取仅发生在这一展示路径）
 
 ## 本地媒体与权限
 
-应用的最终 Manifest 不包含 `INTERNET` 权限，运行时不依赖网络，也不会上传歌曲、封面、歌词或资料库信息。
+**播放与资料库功能完全离线**：不上传歌曲、封面、歌词或资料库信息，扫描、播放、歌词、音效、USB 独占均不依赖网络。唯一的联网行为是「设置 → 支持开发者」页主动读取一个**公开的研发统计 JSON**；该页未打开时不发起任何网络请求，拉取失败自动回退到 App 内置数据。因此 Manifest 含 `INTERNET` 权限（自 1.4.56 起），但**不采集、不上传任何用户数据**。
 
 - Android 13 及以上使用 `READ_MEDIA_AUDIO` 读取设备音频；Android 8.1 至 Android 12 使用受版本限制的 `READ_EXTERNAL_STORAGE`。
 - `FOREGROUND_SERVICE_MEDIA_PLAYBACK` 仅用于用户播放音乐时维持后台播放和媒体通知。
+- `INTERNET` 仅用于上述「支持开发者」页拉取公开研发数据；无账号、无埋点、无遥测。
 - `MODIFY_AUDIO_SETTINGS` 用于播放音效与系统音乐音量控制，`VIBRATE` 用于交互触觉反馈。
 - 删除歌曲时，Android 11 及以上使用系统批量确认，Android 10 使用单文件授权；Android 8.1 和 Android 9 仅在用户确认删除后申请 `WRITE_EXTERNAL_STORAGE`，再通过 MediaStore 执行删除。
 - 应用不申请修改系统设置、定位、相机、麦克风、通讯录、短信、悬浮窗或无障碍权限。
@@ -140,6 +142,30 @@ Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条�
 感谢 [People-11](https://github.com/People-11/) 的 [SmartisanOS_APP_Port](https://github.com/People-11/SmartisanOS_APP_Port/) 移植工作。本项目使用该项目提供的 `Music_8.1.0.apk` 进行逆向分析，用于确认原版资源、页面层级、视觉细节、动画时序与交互行为。
 
 People-11 的工作让原版应用能够在非 Smartisan 设备上继续运行；本项目则重新实现媒体扫描、播放服务、资料库、队列和数据存储，在保留原版设计语言的同时使用现代公开 Android API 承担系统能力。
+
+本项目的实现与问题定位还参考了以下开源项目与公开资料（按用途列出，致谢并按原项目许可证保留其权利）：
+
+**原版资源与参考资料**
+
+- [SmartisanOS_APP_Port](https://github.com/People-11/SmartisanOS_APP_Port)（People-11）—— 原版 `Music_8.1.0.apk`，用于逆向确认资源、层级、视觉与动画时序。
+
+**音频链路与 USB DAC（借鉴思路，代码为自研）**
+
+- [yuHIFI](https://github.com/jasyu666/yuHIFI) —— Android bit-perfect USB 播放器，其「不信任设备自报能力、必须回读验证」的结论促成了本项目 DAC 能力探针与假阳性闸门；自研 UAC + libusb 独占思路参考。
+- [sylvakru 的 USB DAC 适配指南](https://github.com/7tattoo/sylvakru/blob/main/docs/dac-adaptation-guide.md) —— 独占 / DoP / Native DSD 与 readbackVerified 判据的来源之一。
+- [libsamplerate](https://github.com/libsndfile/libsamplerate) —— 重采样算法参考，本项目 `app/src/main/cpp/truesample/third_party/libsamplerate/` 内置其 0.2.2 源码，按其 BSD 许可证保留原始版权声明（见该目录 README.md）。
+- [androidx/media](https://github.com/androidx/media) —— Media3 / ExoPlayer 上游；`hasPendingData()` 回绕恒 false 的问题（issue #3407）促成了新引擎帧计数口径修正。
+
+**在线源插件兼容性**
+
+- [Lazer](https://github.com/Sunrise-codes/Lazer) —— B站收藏夹 / 在线音源插件的交互与能力参考；本项目的社区插件页保持 Lazer 兼容，原生源为随包内置的 Kotlin 实现。
+
+**UI / 配色 / 测试工具**
+
+- [md3e-frontend 的可访问性参考](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) —— 深色模式对比度与配色一致性规范的参考来源之一。
+- [Roborazzi](https://github.com/takahirom/roborazzi) —— 界面预览图由它在 JVM（Robolectric Native Graphics）上渲染生成。
+
+以上项目按各自许可证使用；本项目代码为自研实现，不复制其受版权保护的源码（明确内置的 libsamplerate 除外，已按 BSD 保留声明）。
 
 ## 免责声明
 
