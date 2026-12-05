@@ -34,10 +34,12 @@ import com.smartisan.music.ui.components.SmartisanTitleBar
 import com.smartisan.music.ui.components.SmartisanTitleBarAction
 import com.smartisan.music.ui.components.collectSmartisanPressedAsState
 import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
+import com.smartisan.music.ui.components.smartisanPainterBackground
 import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.components.smartisanStateColor
 import com.smartisan.music.ui.components.smartisanTextSize
 import com.smartisan.music.ui.theme.monetSurfaceContainer
+import com.smartisan.music.ui.theme.monetBackgroundEnabled
 import com.smartisan.music.ui.theme.monetSeparatorLetterColor
 import com.smartisan.music.ui.theme.currentThemePalette
 import com.smartisan.music.ui.theme.themedListRowBackground
@@ -64,9 +66,20 @@ internal fun OnlineTitleBar(
 @Composable
 internal fun OnlineSectionHeader(title: String) {
     val container = monetSurfaceContainer()
+    // [V161·列表式UI] 图1"小标题没有标题栏"根因：旧代码无莫奈时 else 直接 Modifier（无背景），
+    // 而图2「更多」页的 MoreSectionHeader 无莫奈时回退 smartlist_header_bg 灰底。
+    // 这里完全对齐：标题栏必有背景（莫奈容器色 or 原厂灰底）、固定 26dp、13.5sp、左内边距。
     Box(
         Modifier.fillMaxWidth().height(26.dp)
-            .then(if (container != null) Modifier.background(container) else Modifier)
+            .then(
+                if (container != null) {
+                    Modifier.background(container)
+                } else {
+                    Modifier.smartisanPainterBackground(
+                        rememberSmartisanDrawablePainter(R.drawable.smartlist_header_bg)
+                    )
+                }
+            )
             .padding(start = dimensionResource(R.dimen.listview_items_margin_left)),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -142,6 +155,81 @@ internal fun OnlineRow(
             ),
             contentDescription = null,
             modifier = Modifier.padding(end = dimensionResource(R.dimen.right_container_margin)),
+        )
+    }
+}
+
+/**
+ * [V161·列表式UI] 平台列表平铺行：无图标 + 标题 + 蓝字能力摘要 + 箭头，
+ * 背景完全复用「更多」页 SmartisanMoreShortcutRow 的平铺列表样式
+ * （group_list_item_bg_mid / themedListRowBackground + divider），不是卡片圆角阴影。
+ */
+@Composable
+internal fun OnlinePlatformRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectSmartisanPressedAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = dimensionResource(R.dimen.list_item_min_height))
+            .then(
+                if (currentThemePalette() == null && !monetBackgroundEnabled()) {
+                    Modifier.smartisanPainterBackground(
+                        rememberSmartisanDrawablePainter(
+                            R.drawable.group_list_item_bg_mid,
+                            pressed = pressed,
+                            focused = focused,
+                        )
+                    )
+                } else {
+                    Modifier.themedListRowBackground(
+                        pressed = pressed,
+                        focused = focused,
+                        drawDivider = true,
+                        respectBackgroundMonet = true,
+                    )
+                }
+            )
+            .clickable(interactionSource = interactions, indication = null, onClick = smartisanClick(onClick))
+            .padding(
+                start = dimensionResource(R.dimen.list_item_left_right_margin),
+                end = dimensionResource(R.dimen.settings_row_accessory_margin_end),
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            label,
+            modifier = Modifier.weight(1f),
+            style = TextStyle(
+                color = smartisanStateColor(R.color.setting_item_text_colorlist, true, pressed, focused = focused),
+                fontSize = smartisanTextSize(R.dimen.primary_text_size),
+                platformStyle = PlatformTextStyle(includeFontPadding = true),
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (value.isNotEmpty()) {
+            BasicText(
+                value,
+                modifier = Modifier.padding(end = 2.dp),
+                style = TextStyle(
+                    color = smartisanStateColor(R.color.blue_btn_text_color_selector, true, pressed, focused = focused),
+                    fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
+                    platformStyle = PlatformTextStyle(includeFontPadding = true),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Image(
+            painter = rememberSmartisanDrawablePainter(
+                R.drawable.selector_list_content_item_arrow, pressed = pressed, focused = focused,
+            ),
+            contentDescription = null,
         )
     }
 }
