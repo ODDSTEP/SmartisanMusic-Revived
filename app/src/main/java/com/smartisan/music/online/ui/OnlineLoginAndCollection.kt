@@ -69,6 +69,8 @@ internal suspend fun playTracks(
         context = context.applicationContext,
         controller = controller,
         request = OnlinePlaybackBridge.PlayRequest(tracks, startIndex, source, mode),
+        // [V167] 被点曲目失败但已顺延播放其它曲目时，明确 toast 告知用户（不静默）。
+        onNotice = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() },
     )
 }
 
