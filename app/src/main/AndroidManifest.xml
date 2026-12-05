@@ -120,14 +120,25 @@
             </intent-filter>
         </activity-alias>
 
+        <!--
+          [V162·解析软件包根治] 全 App 只保留一个 FileProvider。
+          旧版曾声明 logfileprovider/diagnostics_fileprovider/update_fileprovider 三个实例，
+          三者同为 androidx.core.content.FileProvider（同一个类、不同 authority）。
+          真机日志 melodify-logs-20261205-141749.zip 铁证：系统安装器打开
+          content://cn.chuizi.music.update_fileprovider/... 时 authority 校验失败——
+          "The authority cn.chuizi.music.update_fileprovider does not match the one of
+          the contentProvider: cn.chuizi.music.logfileprovider"，即系统把 URI 路由到了
+          logfileprovider 实例（同 class 多 provider 在某 ROM 上串台），导致 APK 读不到、
+          报"解析软件包时出现问题"。合并为单一 authority 后不存在串台可能。
+        -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.logfileprovider"
+            android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/log_file_paths" />
+                android:resource="@xml/shared_file_paths" />
         </provider>
 
         <service
@@ -139,26 +150,6 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.diagnostics_fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/diagnostics_file_paths" />
-        </provider>
-
-        <!-- [GitHub更新] 应用内安装 APK 的临时 URI 授权。 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.update_fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/update_file_paths" />
-        </provider>
     </application>
 
 </manifest>
