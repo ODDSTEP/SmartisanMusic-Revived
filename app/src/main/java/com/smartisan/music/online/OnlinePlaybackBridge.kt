@@ -67,6 +67,8 @@ object OnlinePlaybackBridge {
         controller: MediaController,
         request: PlayRequest,
         onProgress: ((Int, Int) -> Unit)? = null, // (当前第几首, 总数)
+        /** [V167] 非致命提醒（如被点曲目取流失败但已顺延播放其它曲目），由 UI 出 toast。 */
+        onNotice: ((String) -> Unit)? = null,
     ): OnlineResult<Int> {
         if (request.tracks.isEmpty()) return OnlineResult.Error("空播放列表")
         val epoch = playEpoch.incrementAndGet()
@@ -83,21 +85,27 @@ object OnlinePlaybackBridge {
         // 失败则明确报错、整批不播，绝不静默顺延误播。
         val targetIdx = request.startIndex.coerceIn(0, request.tracks.lastIndex)
         val target = request.tracks[targetIdx]
-        AppLog.i(TAG, "V166 被点曲目优先取流: ${target.title}")
+        AppLog.i(TAG, "V167 被点曲目优先取流: ${target.title}")
         val targetItem = prepareItem(context, target, request.source, targetIdx)
         if (epoch != playEpoch.get()) {
             AppLog.i(TAG, "过期播放请求丢弃 epoch=$epoch（已有更新点击）")
             return OnlineResult.Error("已被新的播放请求取代")
         }
-        if (targetItem == null) {
-            AppLog.state("OnlineBridge", "被点曲目取流失败-停止", "OnlinePlaybackBridge", mapOf(
-                "src" to request.source.sourceId, "title" to target.title, "epoch" to epoch,
-            ))
-            return OnlineResult.Error("「${target.title}」取流失败，未播放其它歌曲（可重试或换一首）")
-        }
         onProgress?.invoke(1, request.tracks.size)
 
-        // [V166·②] 其余曲目后台并发补队；失败跳过不影响被点曲目。被点曲目恒占队首 index 0。
+        // [V167·治"一条都播不了"] V166 的"被点曲目失败就整批停止"在真机上翻车：
+        // 18:02 段 25 次 403 + 被点曲目全失败 → 6 次"被点曲目取流失败-停止"、在线队列起播=0，
+        // 用户点哪首都不播。V167 改为：被点曲目失败时**继续取其余曲目**，用第一个成功的做队首，
+        // 保证有歌能播；同时明确告知用户"点的那首失败，已播放其它可播曲目"（不静默顺延）。
+        val targetFailed = targetItem == null
+        if (targetFailed) {
+            AppLog.state("OnlineBridge", "被点曲目取流失败-顺延其它", "OnlinePlaybackBridge", mapOf(
+                "src" to request.source.sourceId, "title" to target.title, "epoch" to epoch,
+            ))
+            onNotice?.invoke("「${target.title}」取流失败，已为你播放其它可播曲目")
+        }
+
+        // 其余曲目并发补队；被点曲目成功则恒占队首，失败则由第一个成功项顶上。
         val restTracks = request.tracks.filterIndexed { i, _ -> i != targetIdx }
         val restPrepared: List<Prepared> = kotlinx.coroutines.coroutineScope {
             restTracks.mapIndexed { j, track ->
@@ -116,13 +124,17 @@ object OnlinePlaybackBridge {
         }
 
         val items = buildList {
-            add(targetItem) // 被点曲目恒定 index 0 → start 恒为 0，点哪首就是哪首
+            if (targetItem != null) add(targetItem)
             restPrepared.forEach { p -> p.item?.let { add(it) } }
+        }
+        if (items.isEmpty()) {
+            // 整批都失败才报错，且给出可操作提示（登录 Cookie / 换网络 / 换首）。
+            return OnlineResult.Error("「${target.title}」及其余曲目均取流失败（B站 CDN 403/不可达），可登录 Cookie 或换网络后重试")
         }
         AppLog.state("OnlineBridge", "在线入队-取流汇总", "OnlinePlaybackBridge", mapOf(
             "src" to request.source.sourceId, "请求" to request.tracks.size, "成功" to items.size,
             "跳过" to (request.tracks.size - items.size), "epoch" to epoch,
-            "被点曲目" to target.title,
+            "被点曲目" to target.title, "被点失败" to targetFailed, "实际起播" to items.first().mediaId,
         ))
 
         // [V166·③ 无反应根治] 切本地歌会触发引擎重建（PlaybackService 2223-2415 行重建 player），
