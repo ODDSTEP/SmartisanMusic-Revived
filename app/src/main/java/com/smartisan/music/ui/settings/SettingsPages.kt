@@ -299,6 +299,18 @@ internal fun SettingsRootPage(
                 RowShape.Middle,
                 onHidePlayerAxisEnabledChange,
             )
+            // [V166] 唱盘左上键直开「设置歌词」：图标换歌词样式、点击直开歌词管理弹层。
+            SettingsSwitchRow(
+                R.string.more_icon_as_lyrics_title,
+                playbackSettings.moreIconAsLyricsEnabled,
+                RowShape.Middle,
+                { enabled ->
+                    scope.launch {
+                        playbackStore?.setMoreIconAsLyricsEnabled(enabled)
+                    }
+                },
+                summary = stringResource(R.string.more_icon_as_lyrics_summary),
+            )
             SettingsSwitchRow(
                 R.string.popcorn_sound,
                 playbackSettings.popcornSoundEnabled,
