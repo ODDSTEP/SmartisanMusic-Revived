@@ -200,6 +200,46 @@ internal object SongTagEditor {
             AppLog.w("Tags", "write tags failed: ${it.message}")
         }
 
+    /**
+     * [V165] 把 LRC 歌词文本写进音频文件本体的 LYRICS 字段（ID3v2 USLT / Vorbis LYRICS / MP4 ©lyr）。
+     * 写入后任何音乐播放器都能读到——这是用户要的"嵌入到歌曲文件，换播放器也有歌词"。
+     * DFF/DSD/DST 容器 jaudiotagger 写不了，跳过（与 [write] 同策略）。
+     * [lrcText] 为空表示清除已有歌词。
+     */
+    fun writeLyrics(path: String, lrcText: String): Result<Unit> =
+        runCatching {
+            val file = File(path)
+            require(file.exists()) { "file missing: $path" }
+            if (needsInAppOnly(file.name)) {
+                AppLog.i("Lyrics", "in-app-only容器跳过歌词写入: ${file.name}")
+                return@runCatching
+            }
+            val audioFile = AudioFileIO.read(file)
+            val tag =
+                audioFile.tag
+                    ?: audioFile.getTagOrCreateDefault()
+                    ?: error("no tag available for ${audioFile.ext}")
+            if (lrcText.isBlank()) {
+                runCatching { tag.deleteField(FieldKey.LYRICS) }
+            } else {
+                tag.setField(FieldKey.LYRICS, lrcText.trim())
+            }
+            audioFile.commit()
+            AppLog.i("Lyrics", "歌词已写入文件: ${file.name} (${lrcText.length} 字符)")
+        }.onFailure {
+            AppLog.w("Lyrics", "write lyrics failed: ${it.message}")
+        }
+
+    /** [V165] 从音频文件本体读出已嵌入的歌词（编辑弹层回显用）。 */
+    fun loadLyrics(path: String): String? =
+        runCatching {
+            val file = File(path)
+            if (!file.exists()) return null
+            AudioFileIO.read(file).tag?.getFirst(FieldKey.LYRICS)?.takeIf { it.isNotBlank() }
+        }.onFailure {
+            AppLog.w("Lyrics", "load lyrics failed: ${it.message}")
+        }.getOrNull()
+
     /** jaudiotagger 能随机写的音频扩展名清单（用于提示哪些文件支持写标签） */
     private val WritableExtensions = setOf(
         "mp3", "flac", "m4a", "m4b", "mp4", "m4p", "ogg", "oga", "opus", "wav", "wma",
