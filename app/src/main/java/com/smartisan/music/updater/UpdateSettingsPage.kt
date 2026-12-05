@@ -289,7 +289,9 @@ fun AboutSectionRows() {
     // [V160·关于卡片按标准重做] 行数随“有更新”动态变化：常规 5 行；有更新时多
     // 「跳过此版本」「用浏览器下载」两行 → 7 行，顶/中/底圆角连成一张标准卡。
     // [V163·转码缓存迁入关于] 末行由「全部版本」腾给「转码缓存」，常规 5 / 有更新 7。
-    val rowCount = 5 + if (available != null) 2 else 0
+    // [V166] 末行新增「支持开发者」（微信/支付宝赞助 + 开发数据可视化）→ 6 / 有更新 8。
+    val rowCount = 6 + if (available != null) 2 else 0
+    var showSponsor by remember { mutableStateOf(false) }
 
     // [V163] 转码缓存占用（原诊断卡片项迁入关于卡片）：显示占用 + 二次确认清理。
     val contextForCache = LocalContext.current
@@ -429,7 +431,7 @@ fun AboutSectionRows() {
     SettingsRow(
         R.string.update_open_releases,
         null,
-        RowShape.at(rowCount - 2, rowCount),
+        RowShape.at(rowCount - 3, rowCount),
         true,
         srcReleases,
         Modifier.clickable(srcReleases, null, onClick = smartisanClick { openUrl(context, UpdateChecker.RELEASES_URL) }),
@@ -443,7 +445,7 @@ fun AboutSectionRows() {
     SettingsRow(
         R.string.transcode_cache,
         null,
-        RowShape.at(rowCount - 1, rowCount),
+        RowShape.at(rowCount - 2, rowCount),
         true,
         srcCache,
         Modifier.clickable(srcCache, null, onClick = smartisanClick { showTranscodeCacheClear = true }),
@@ -454,6 +456,24 @@ fun AboutSectionRows() {
             arrow = true,
         )
     }
+
+    // [V166·赞助渠道] 末行「支持开发者」：微信/支付宝赞助 + 开发数据可视化弹层。
+    val srcSponsor = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.sponsor_title,
+        null,
+        RowShape.at(rowCount - 1, rowCount),
+        true,
+        srcSponsor,
+        Modifier.clickable(srcSponsor, null, onClick = smartisanClick { showSponsor = true }),
+        titleText = stringResource(R.string.sponsor_title),
+    ) {
+        StandardRowValue("", arrow = true)
+    }
+    if (showSponsor) {
+        com.smartisan.music.ui.settings.SponsorOverlay(onDismiss = { showSponsor = false })
+    }
+
     if (showTranscodeCacheClear) {
         com.smartisan.music.ui.components.SmartisanDeleteConfirmation(
             stringResource(R.string.transcode_cache_clear_confirm),
