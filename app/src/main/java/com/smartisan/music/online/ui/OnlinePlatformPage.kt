@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.smartisan.music.ui.components.smartisanMarquee
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
@@ -111,9 +111,11 @@ internal fun OnlinePlatformPage(
         } else {
             Column(Modifier.fillMaxSize()) {
                 OnlineTitleBar(title = source.displayName, onBack = onBack)
+                // [V156·列表铺满] 去掉写死的 61dp 底部占位：外层 destinationSurface 已为底栏留位，
+                // 小播放栏是浮动覆盖层（出现时自己浮到内容上方），列表无需再为它预留空白。
+                // 旧代码未播放时也留一大块空白纹理，用户实测图1即此。
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f)
-                        .padding(bottom = dimensionResource(R.dimen.realtabcontent_margin_bottom)),
+                    Modifier.fillMaxWidth().weight(1f),
                 ) {
                     // 排序栏（仅支持排序的平台显示）
                     if (Capability.COLLECTION_SORT in source.capabilities) {
@@ -126,10 +128,11 @@ internal fun OnlinePlatformPage(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 collectionOrders.forEach { (value, label) ->
-                                    FilterChip(
+                                    // [V156·控件App风格] FilterChip → 复用歌曲页排序栏同款胶囊。
+                                    OnlineChoiceChip(
+                                        label = label,
                                         selected = order == value,
                                         onClick = { applyOrder(value) },
-                                        label = { BasicText(label, style = TextStyle(fontSize = 12.sp)) },
                                     )
                                 }
                             }
@@ -203,13 +206,15 @@ private fun CollectionRow(
         Column(Modifier.fillMaxWidth().weight(1f)) {
             BasicText(
                 collection.title,
+                modifier = Modifier.smartisanMarquee(),
                 style = TextStyle(
                     color = colorResource(R.color.setting_item_text_colorlist),
                     fontSize = smartisanTextSize(R.dimen.primary_text_size),
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
             )
             if (collection.trackCount > 0) {
                 BasicText(
