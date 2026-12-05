@@ -1,31 +1,34 @@
-# IDE / 本地配置
 *.iml
-/.idea/
+.gradle
+.kotlin/
 /local.properties
+/.idea/
+
 .DS_Store
 Thumbs.db
 
-# Gradle / 构建产物
-.gradle/
-.kotlin/
 /build
 /captures
 .externalNativeBuild
 .cxx
-app/build/
-app/release/
-app/debug/
-*.apk
-*.aab
 
-# 签名密钥——绝不入库
+# Packaged artifacts
+/app/release/
+/app/debug/
+/*.apk
+/*.aab
+
+# Reverse engineering workspace
+/reverse/*
+
+# Signing material must never enter version control
 *.jks
 *.keystore
-keystore/
-*.pepk
-*.p12
 
-# 日志 / 临时
-*.log
-__pycache__/
-*.pyc
+# Build artifacts and historical packages/logs (never version controlled)
+# 任意模块的 build 输出（含新增 core/* 模块）一律不进版本库
+**/build/
+.pkgbuild/
+*.apk
+*.aab
+*.zip
