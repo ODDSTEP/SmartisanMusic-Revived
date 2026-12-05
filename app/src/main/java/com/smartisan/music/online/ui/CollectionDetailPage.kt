@@ -237,9 +237,10 @@ internal fun CollectionDetailPage(
                 }
             },
         )
+        // [V156·列表铺满] 去掉写死的 61dp 底部占位：外层 destinationSurface 已为底栏留位，
+        // 小播放栏是浮动覆盖层（出现时自己浮到内容上方），列表无需再为它预留空白。
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f)
-                .padding(bottom = dimensionResource(R.dimen.realtabcontent_margin_bottom)),
+            Modifier.fillMaxWidth().weight(1f),
         ) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 SmartisanSongRow(
