@@ -21,7 +21,7 @@
 
 Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为视觉与交互基准，使用现代 Android 技术栈重新实现这款本地音乐播放器。界面全部采用 Jetpack Compose，通过自定义 Smartisan 组件延续原有的拟物质感、布局比例与动画节奏；媒体扫描、后台播放、队列、收藏、播放列表和数据持久化则全部基于公开 Android API 重写。应用只读取和播放设备上的音频文件，不内置内容曲库、账号体系或媒体分发服务。
 
-> **当前版本：1.4.54（versionCode 118）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。
+> **当前版本：1.4.55（versionCode 119）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。
 >
 > 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**）。关于「我们和上游有什么区别」，有两份不同维度的文档，请勿混为一谈：
 > - **[EVOLUTION.md](EVOLUTION.md)** — 相较于上游 0.3.0 的**进化/净增量**：我们在这个起点之上比它多做了什么（发烧音频栈、USB 独占、DSD/BASS 转码、诊断模块、元数据治理等）。
