@@ -90,8 +90,20 @@ object UpdateDownloader {
                                     }
                                 }
                             }
-                            withContext(Dispatchers.Main) { onProgress(100) }
-                            true
+                            // [V154·截断闸门] 极慢网络/代理提前断流时，read() 返回 -1 而
+                            // Content-Length 仍声明完整长度。旧代码直接 onProgress(100)+成功，
+                            // 半截 APK 被当完整包拉起安装器 → 系统报"解析软件包时出现问题"。
+                            // 必须核对实际落盘字节数 == 声明长度（total 未知时用 asset.size）。
+                            val expectedBytes = if (total > 0) total else asset.size
+                            if (expectedBytes > 0 && downloaded != expectedBytes) {
+                                AppLog.w(TAG, "下载截断: $downloaded/$expectedBytes (${mask(url)})")
+                                dest.delete()
+                                lastError = "下载不完整（$downloaded/$expectedBytes 字节），请重试或用浏览器下载"
+                                false
+                            } else {
+                                withContext(Dispatchers.Main) { onProgress(100) }
+                                true
+                            }
                         }
                     }
                 }
