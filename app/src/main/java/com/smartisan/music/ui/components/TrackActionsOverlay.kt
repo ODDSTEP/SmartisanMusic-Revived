@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -32,6 +31,18 @@ internal data class TrackActionItem(
     val onClick: () -> Unit,
 )
 
+/**
+ * 歌曲“选择操作”菜单。
+ *
+ * [V160·菜单遮挡根治] 旧实现用页面内 SmartisanAnimatedSheet，面板是调用方布局的子 View；
+ * 在线收藏夹页嵌在 PageStackTransition 内，而小播放栏在 shell 根 Box 末尾、永远后绘制在上层，
+ * 页面内 zIndex(6f) 只在同父布局比较、跨不过去——真机截图里菜单只露出标题、内容被小播放栏盖住。
+ * 上轮 V156 只把收藏夹/登录/编辑三个面板改成了独立窗口，漏了本菜单自身。
+ *
+ * 根治：改用 App 现成 SmartisanModal(bottom=true) 独立 Dialog 窗口，天然位于所有页面内容
+ * （含小播放栏/底栏）之上，与全局其它弹窗同款；对本地曲目菜单（MusicAppShell）同样生效。
+ * 返回键关闭由 Dialog 的 onDismissRequest 统一处理。
+ */
 @Composable
 internal fun TrackActionsOverlay(
     visible: Boolean,
@@ -39,24 +50,11 @@ internal fun TrackActionsOverlay(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var retained by remember { mutableStateOf(actions) }
-    LaunchedEffect(visible, actions) { if (visible) retained = actions }
-    val displayed = if (visible) actions else retained
-    // 1.2.19：系统返回键/手势返回必须优先关闭这层菜单，
-    // 否则（此前）返回会直接穿透到页面栈：专辑页→搜索页→主页，菜单却一直挂着。
-    androidx.activity.compose.BackHandler(enabled = visible) {
-        onDismissRequest()
-    }
-    SmartisanAnimatedSheet(
-        visible,
-        onDismissRequest,
-        modifier,
-        scrim = colorResource(R.color.transparent_black),
-        hiddenPanelAlpha = 0.92f,
-    ) {
+    if (!visible) return
+    SmartisanModal(onDismiss = onDismissRequest, modifier = modifier, bottom = true) {
         SmartisanMenuTitleBar(stringResource(R.string.select_action), onDismissRequest)
-        val columns = displayed.size.coerceIn(1, 4)
-        displayed.chunked(columns).forEach { row ->
+        val columns = actions.size.coerceIn(1, 4)
+        actions.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { action -> ActionCell(action, Modifier.weight(1f)) }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f).height(72.dp)) }
@@ -64,7 +62,7 @@ internal fun TrackActionsOverlay(
         }
         Spacer(
             Modifier.fillMaxWidth()
-                .height(with(LocalDensity.current) { 1.toDp() })
+                .height(1.dp)
                 .background(colorResource(R.color.bottom_line))
         )
     }
