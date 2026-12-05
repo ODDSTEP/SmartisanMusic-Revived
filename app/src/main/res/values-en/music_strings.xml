@@ -22,6 +22,10 @@
     <string name="transcode_cache">Transcode cache</string>
     <string name="transcode_cache_clear_confirm">Clear transcode cache?</string>
     <string name="transcode_cache_cleared">Transcode cache cleared</string>
+    <!-- [V163] Log cache -->
+    <string name="log_cache">Log cache</string>
+    <string name="log_cache_clear_confirm">Clear all runtime logs? This frees the log space immediately and cannot be undone.</string>
+    <string name="log_cache_cleared">Log cache cleared</string>
     <string name="all_files_access_title">Enable "All files access"</string>
     <string name="all_files_access_message">Formats like DSD (DFF/DSF), DTS and WavPack are not classified as audio by the system. "All files access" is required to read and play them. Takes effect after returning to the app.</string>
     <string name="all_files_access_go">Open settings</string>
@@ -155,4 +159,28 @@
     <string name="engine_restore_autoplay">Auto-resume after switch</string>
     <string name="engine_restore_autoplay_desc_on">On: after restoring the song and position, resume playback automatically.</string>
     <string name="engine_restore_autoplay_desc_off">Off: restore the song and position but stay paused until you press play.</string>
+
+    <!-- V165 lyrics mount / embed -->
+    <string name="lyrics_manage">Set lyrics</string>
+    <string name="lyrics_manage_title">Lyrics settings</string>
+    <string name="lyrics_manage_source">Lyrics source</string>
+    <string name="lyrics_manage_source_none">No lyrics detected</string>
+    <string name="lyrics_manage_source_embedded">Embedded in song file</string>
+    <string name="lyrics_manage_source_mounted">Mounted lyrics</string>
+    <string name="lyrics_manage_import">Import from file</string>
+    <string name="lyrics_manage_paste">Paste or edit lyrics</string>
+    <string name="lyrics_manage_import_hint">Choose a .lrc / .txt file, or paste lyric text directly</string>
+    <string name="lyrics_manage_mount">Mount to this app</string>
+    <string name="lyrics_manage_embed">Embed into song file</string>
+    <string name="lyrics_manage_remove">Remove mount</string>
+    <string name="lyrics_manage_embed_confirm">Write lyrics into the song file?</string>
+    <string name="lyrics_manage_embed_desc">Once written, any music player can read the lyrics, but the original file will be modified.</string>
+    <string name="lyrics_manage_remove_confirm">Remove the mounted lyrics?</string>
+    <string name="lyrics_manage_mounted_ok">Lyrics mounted, effective immediately</string>
+    <string name="lyrics_manage_embed_ok">Lyrics embedded into the song file</string>
+    <string name="lyrics_manage_removed_ok">Mounted lyrics removed</string>
+    <string name="lyrics_manage_failed">Operation failed: %1$s</string>
+    <string name="lyrics_manage_no_text">Lyrics text is empty</string>
+    <string name="lyrics_manage_unsupported">This format cannot be written; use "Mount to this app" instead</string>
+    <string name="lyrics_manage_read_file_failed">Failed to read lyrics file</string>
 </resources>
