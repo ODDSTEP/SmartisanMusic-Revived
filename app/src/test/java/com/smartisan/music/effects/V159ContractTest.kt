@@ -14,12 +14,13 @@ import java.io.File
 class V159ContractTest {
     private fun read(rel: String): String = File("src/main/java/com/smartisan/music", rel).readText()
 
-    // ---- ① 原生源仓库入口指向正确的源仓库 ----
+    // ---- ① 原生源仓库入口指向正确的源仓库（V161 起改为 App 内页，不再跳外部浏览器）----
     @Test
     fun `原生源仓库入口指向源仓库而非主仓库`() {
         val page = read("online/ui/OnlineMusicPage.kt")
         assertTrue("须定义源仓库常量", page.contains("chuizi-music-sources"))
-        assertTrue("原生源入口须用 SOURCE_REPO_URL", page.contains("Uri.parse(SOURCE_REPO_URL)"))
+        // [V161] 入口改为 App 内页 SourceRepoPage（不再 Uri.parse 跳外部），常量被 SourceRepoPage 复用。
+        assertTrue("原生源入口须走 App 内页", page.contains("SourceRepoPage("))
         assertTrue("源仓库常量须为 chuizi-music-sources",
             page.contains("https://github.com/ODDSTEP/chuizi-music-sources"))
     }
