@@ -97,9 +97,11 @@ internal fun PluginMarketPage(
     Column(Modifier.fillMaxSize()) {
         OnlineTitleBar(title = "源市场", onBack = onBack)
         LazyColumn(Modifier.fillMaxWidth().weight(1f).libraryTexture(pageDeep = true)) {
-            // [V159] 第一组：自有 GitHub 仓库原生源（sha256 校验）
+            // [V160·架构纠偏] 自有仓库托管的其实是 Lazer 兼容的社区插件 ZIP（Lua 网关），
+            // 不是 Kotlin 原生源——原生源是随 App 内置的 BiliSource/NeteaseSource，
+            // 已在平台列表页单独成组展示。旧文案把插件标成「原生源」是错的，如实改正。
             if (sourceEntries.isNotEmpty()) {
-                item { OnlineSectionHeader("原生源 · 本项目 GitHub 仓库") }
+                item { OnlineSectionHeader("自有仓库托管 · Lazer 兼容插件") }
                 itemsIndexed(sourceEntries, key = { _, e -> "src_" + e.id }) { _, entry ->
                     val installed = entry.id in installedIds
                     val status = when {
@@ -137,7 +139,9 @@ internal fun PluginMarketPage(
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.padding(horizontal = dimensionResource(R.dimen.listview_items_margin_left))) {
                     BasicText(
-                        "原生源来自本项目 GitHub 仓库（chuizi-music-sources），插件源来自 lazer.naominet.dev 社区市场；安装前均校验 SHA-256。",
+                        "原生源是随 App 内置的哔哩哔哩/网易云（Kotlin 直连，见平台列表「原生源」分组），" +
+                            "源码托管在 GitHub 仓库 chuizi-music-sources，不通过本市场下载安装；" +
+                            "本页仅列 Lazer 社区市场（lazer.naominet.dev）的 Lua 插件，安装前校验 SHA-256。",
                         style = TextStyle(
                             color = colorResource(R.color.setting_item_summary_text_color),
                             fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
