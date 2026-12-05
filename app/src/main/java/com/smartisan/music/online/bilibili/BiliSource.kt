@@ -50,6 +50,19 @@ class BiliSource(private val context: Context) : OnlineSource {
         private var visitorCookie: String = ""
         private var visitorFetchedAtMs = 0L
         private const val VISITOR_TTL_MS = 12L * 60 * 60 * 1000
+
+        /**
+         * [V164] 秒（可含小数，B站字幕 from 为浮点秒）→ LRC 时间标签 `[mm:ss.xx]`。
+         * xx 为百分秒（两位），与 NowPlayingLyricsRepository.parseOnlineLyricLine 正则及
+         * LrcTimestampRegex 兼容，静态实现便于纯 JVM 契约测试直接调用。
+         */
+        internal fun formatLrcTimestamp(seconds: Double): String {
+            val totalMs = (seconds * 1000.0).toLong().coerceAtLeast(0L)
+            val min = totalMs / 60_000L
+            val sec = (totalMs % 60_000L) / 1000L
+            val centis = (totalMs % 1000L) / 10L
+            return "[%02d:%02d.%02d]".format(min, sec, centis)
+        }
     }
 
     /**
@@ -541,10 +554,21 @@ class BiliSource(private val context: Context) : OnlineSource {
                 val lines = runCatching {
                     val j = JSONObject(resp.data.body)
                     val body = j.optJSONArray("body") ?: JSONArray()
+                    // [V164·听视频字幕歌词] 旧实现只取 content 丢掉 from 时间轴 →
+                    // NowPlayingLyricsRepository 解析成 isTimeSynced=false，歌词不会随时间滚动。
+                    // 对齐 B站「听视频」效果：把每行 from（视频时间轴秒，与 DASH 音频共用 PTS）
+                    // 转成 [mm:ss.xx]content，现有在线歌词管道会解析成带 timestampMs 的同步行，
+                    // 大播放页歌词据此逐行高亮滚动。缺 from 的行回退为纯文本（不破坏无字幕时间轴视频）。
                     (0 until body.length()).mapNotNull { i ->
-                        body.optJSONObject(i)?.optString("content")?.takeIf { it.isNotBlank() }
+                        val item = body.optJSONObject(i) ?: return@mapNotNull null
+                        val content = item.optString("content").takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val fromSec = item.optDouble("from", -1.0)
+                        if (fromSec < 0) content // 无时间戳 → 纯文本行兜底
+                        else "${formatLrcTimestamp(fromSec)}$content"
                     }
                 }.getOrDefault(emptyList())
+                AppLog.i(TAG, "字幕转歌词: ${lines.size} 行, ${lines.firstOrNull().orEmpty().take(16)}")
                 OnlineResult.Success(lines)
             }
             is OnlineResult.Error -> OnlineResult.Success(emptyList())
