@@ -40,8 +40,8 @@ android {
         // [1.4.53] V161 真机反馈根治首次编进 APK：B站流403带Cookie下载 / 在线页标准列表式UI /
         //   原生源仓库App内页 / 收藏夹弹窗标准样式 / 右侧拖拽条防误触三点菜单。
         // 1.4.52 已出包（116），本轮递增到 117。
-        versionCode = 118
-        versionName = "1.4.54"
+        versionCode = 119
+        versionName = "1.4.55"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
