@@ -49,7 +49,8 @@ class V153ContractTest {
         val src = read("java/com/smartisan/music/online/ui/OnlineAccountsSection.kt")
         assertTrue("须有 confirmLogout 状态", src.contains("confirmLogout"))
         assertTrue("整行点击不能直连 logout", !src.contains("smartisanClick(if (loggedIn) {\n                    {\n                        scope.launch {\n                            source.logout()"))
-        assertTrue("须有退出确认 AlertDialog", src.contains("androidx.compose.material3.AlertDialog("))
+        // [V156] Material AlertDialog 改 App 现成 OnlineConfirmDialog（独立窗口，不被小播放栏遮挡）。
+        assertTrue("须有退出确认弹窗", src.contains("OnlineConfirmDialog("))
         assertTrue("确认文案须含退出登录", src.contains("确定退出"))
     }
 
@@ -128,7 +129,7 @@ class V153ContractTest {
 
     @Test
     fun `双播放器预览交接机制存在`() {
-        val ctrl = read("java/com/smartisan/music/ui/playback/ScratchSoundController.kt")
+        val ctrl = read("java/com/smartisan/music/playback/ScratchSoundController.kt")
         assertTrue("须有自由滑行标志", ctrl.contains("private var freewheel"))
         assertTrue("须有落点交接保持方法", ctrl.contains("fun holdPreviewForHandoff"))
         assertTrue("空闲归零须跳过 freewheel", ctrl.contains("if (scratchActive && !freewheel)"))
