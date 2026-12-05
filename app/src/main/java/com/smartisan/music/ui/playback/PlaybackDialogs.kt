@@ -40,6 +40,8 @@ internal data class PlaybackMoreActionCallbacks(
     val onFavoriteToggle: () -> Unit,
     val onShareClick: () -> Unit,
     val onLyricsToggle: () -> Unit,
+    // [V165] 本地曲目：打开歌词设置（挂载/嵌入）
+    val onLyricsManage: () -> Unit = {},
     val onSleepTimerClick: () -> Unit,
     val onScratchToggle: () -> Unit,
     val onDeleteClick: () -> Unit,
@@ -333,6 +335,12 @@ private fun buildMoreActions(
             iconRes = R.drawable.more_select_icon_lyric,
             selected = visualPage == PlaybackVisualPage.Lyrics,
             onClick = callbacks.onLyricsToggle,
+        ),
+        // [V165] 歌词挂载/嵌入入口（本地曲目）
+        MoreActionItem(
+            labelRes = R.string.lyrics_manage,
+            iconRes = R.drawable.more_select_icon_lyric,
+            onClick = callbacks.onLyricsManage,
         ),
         MoreActionItem(
             labelRes = R.string.sleep_timer,
