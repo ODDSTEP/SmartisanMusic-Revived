@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
 object OnlineStreamCache {
     private const val TAG = "OnlineStreamCache"
     private const val MAX_CACHE_BYTES = 300L * 1024 * 1024 // 300MB 上限，超出淘汰最旧
+    // [V166] CDN 风控退避重试：最多 3 次，间隔 250/500ms，避免瞬时并发自踩 412/403。
+    private const val STREAM_RETRY_TIMES = 3
+    private const val STREAM_RETRY_DELAY_MS = 250L
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -55,7 +58,42 @@ object OnlineStreamCache {
         if (dest.exists() && dest.length() > 0) {
             return@withContext OnlineResult.Success(dest)
         }
-        runCatching {
+        // [V166·412/403根治] B站 CDN 对同一 IP 瞬时并发请求会回 412/403（真机日志：
+        // stream() 已解析出音频 URL，但下载阶段大批 403/412，导致「成功=0 跳过=N」、
+        // 被点曲目被跳过→顺延播错歌）。这里对可重试状态码做退避重试，最多 3 次。
+        // 每次重建 Request（带全套防盗链头），避免复用已失效连接。
+        var lastErr = "未知错误"
+        repeat(STREAM_RETRY_TIMES) { attempt ->
+            if (attempt > 0) kotlinx.coroutines.delay(STREAM_RETRY_DELAY_MS * attempt)
+            val result = downloadOnce(track, streamUrl, dest, onProgress)
+            when (result) {
+                is OnlineResult.Success -> return@withContext result
+                is OnlineResult.Error -> {
+                    lastErr = result.reason
+                    if (!isRetryable(result.reason)) return@withContext result
+                }
+            }
+        }
+        return@withContext OnlineResult.Error(lastErr)
+    }
+
+    /** 不可重试（4xx 中除 408/425/429 外都是永久性鉴权错误），避免无意义重试拖慢。 */
+    private fun isRetryable(reason: String): Boolean {
+        val m = Regex("HTTP (\\d{3})").find(reason) ?: return false
+        return when (m.groupValues[1].toIntOrNull()) {
+            408, 425, 429, 500, 502, 503, 504 -> true
+            412, 403 -> true // [V166] B站 CDN 风控，退避重试常可恢复
+            else -> false
+        }
+    }
+
+    /** 单次下载尝试；失败会清理 .part 残file，不污染下次重试。 */
+    private fun downloadOnce(
+        track: OnlineTrack,
+        streamUrl: String,
+        dest: File,
+        onProgress: ((Int) -> Unit)?,
+    ): OnlineResult<File> = runCatching {
             val builder = Request.Builder()
                 .url(streamUrl)
                 .header("User-Agent", OnlineHttpClient.DEFAULT_UA)
@@ -65,10 +103,10 @@ object OnlineStreamCache {
             }
             val resp = client.newCall(builder.get().build()).execute()
             resp.use {
-                if (!it.isSuccessful) return@withContext OnlineResult.Error("流请求 HTTP ${it.code}")
+                if (!it.isSuccessful) return@runCatching OnlineResult.Error("流请求 HTTP ${it.code}")
                 val total = it.body?.contentLength() ?: -1L
                 val stream = it.body?.byteStream()
-                    ?: return@withContext OnlineResult.Error("空流")
+                    ?: return@runCatching OnlineResult.Error("空流")
                 var downloaded = 0L
                 var lastPct = -1
                 val tmp = File(dest.parentFile, dest.name + ".part")
@@ -89,7 +127,7 @@ object OnlineStreamCache {
                 }
                 if (tmp.length() == 0L) {
                     tmp.delete()
-                    return@withContext OnlineResult.Error("流为空")
+                    return@runCatching OnlineResult.Error("流为空")
                 }
                 if (tmp.renameTo(dest)) OnlineResult.Success(dest)
                 else {
@@ -99,10 +137,9 @@ object OnlineStreamCache {
             }
         }.getOrElse { e ->
             AppLog.w(TAG, "缓存失败: ${e.message}")
-            dest.delete()
+            File(dest.parentFile, dest.name + ".part").delete()
             OnlineResult.Error(e.message ?: "网络错误")
         }
-    }
 
     /** 清理超限缓存（按 mtime 淘汰最旧），在播放空闲时调用。 */
     fun trim(context: Context) {
