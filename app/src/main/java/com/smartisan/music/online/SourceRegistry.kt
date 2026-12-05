@@ -44,7 +44,14 @@ object SourceRegistry {
         }
     }
 
-    private fun isNative(source: OnlineSource): Boolean =
+    private fun isNative(source: OnlineSource): Boolean = isNativeSource(source)
+
+    /**
+     * [V156·原生源/插件源分组] 供 UI 区分两类来源展示：
+     * 原生源=本项目内置（Kotlin 直连 B站/网易云 + 随包内置官方适配器），来自本项目 GitHub 仓库；
+     * 插件源=从 Lazer 社区市场安装的 Lua 网关插件。
+     */
+    fun isNativeSource(source: OnlineSource): Boolean =
         source::class.java.simpleName in NATIVE_CLASS_NAMES || source.sourceId.lowercase() in NATIVE_IDS
 
     fun register(source: OnlineSource) {
