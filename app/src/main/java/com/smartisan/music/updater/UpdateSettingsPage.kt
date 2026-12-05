@@ -49,6 +49,9 @@ import com.smartisan.music.ui.components.smartisanStateColor
 import com.smartisan.music.ui.components.smartisanTextSize
 import com.smartisan.music.ui.library.libraryTexture
 import com.smartisan.music.ui.theme.monetSurfaceContainer
+import com.smartisan.music.ui.settings.RowShape
+import com.smartisan.music.ui.settings.SettingsRow
+import com.smartisan.music.online.ui.StandardRowValue
 import kotlinx.coroutines.launch
 
 /** [1.4.47·卡片式UI] 关于卡片行形状：与设置页 RowShape 同一套白底+阴影资源。 */
@@ -116,10 +119,13 @@ internal fun UpdateSettingsPage(
                 clickable = false,
             )
             // 检查更新 / 下载安装 行
+            // [V155·关于卡片不再拦腰截断] 检查状态直接变成"检查更新"行的蓝字 value，
+            // 不再在卡片中间插一行裸灰字（旧代码用 Spacer+BasicText 把白卡劈成两截）。
             val updateLabel =
                 when {
                     progress in 0..100 -> stringResource(R.string.update_downloading, progress)
                     available != null -> stringResource(R.string.update_found, available!!.version?.toString().orEmpty())
+                    statusText.isNotEmpty() -> statusText
                     checking -> stringResource(R.string.update_checking)
                     else -> stringResource(R.string.update_check)
                 }
@@ -167,19 +173,7 @@ internal fun UpdateSettingsPage(
                     }
                 },
             )
-            // 状态小字（错误/提示）
-            if (statusText.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                BasicText(
-                    statusText,
-                    style = TextStyle(
-                        color = androidx.compose.ui.res.colorResource(R.color.setting_item_summary_text_color),
-                        fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
-                        platformStyle = PlatformTextStyle(includeFontPadding = true),
-                    ),
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
+            // [V155] 状态已并入"检查更新"行蓝字，不再插裸灰字劈开卡片。
             // 跳过此版本（仅当有更新时）
             if (available != null) {
                 UpdateInfoRow(
@@ -192,6 +186,13 @@ internal fun UpdateSettingsPage(
                         available = null
                         statusText = context.getString(R.string.update_up_to_date)
                     },
+                )
+                // [V154·直链下载] 用浏览器打开 GitHub APK 直链（弱网更稳）。
+                UpdateInfoRow(
+                    label = stringResource(R.string.update_browser_download),
+                    value = stringResource(R.string.update_browser_download_summary),
+                    clickable = true,
+                    onClick = { openApkDownload(context, available?.bestApk(supportedAbis())) },
                 )
             }
 
@@ -262,6 +263,16 @@ private fun openUrl(context: Context, url: String) {
 }
 
 /**
+ * [V154·直链下载] 用浏览器打开 GitHub Release 的 APK 直链。
+ * 系统下载器支持断点续传/弱网重试，绕开应用内 OkHttp + gh-proxy 在极慢网络下易截断的问题。
+ * 直链 = 检查更新拿到的 `browser_download_url`，即用户记忆里"点进去直接下载 APK"的那个链接。
+ */
+private fun openApkDownload(context: Context, asset: ReleaseAsset?) {
+    if (asset == null) return
+    openUrl(context, asset.downloadUrl)
+}
+
+/**
  * [1.4.46·关于移入设置卡片] 可嵌入设置主页卡片的"关于"内容行（不含标题栏/滚动容器）。
  * 由 SettingsRootPage 用 SettingsSection(R.string.update_about_group) 包裹调用，
  * 内容与原独立"关于"页一致：当前版本 / 检查更新 / 状态 / GitHub 仓库 / 全部版本。
@@ -275,36 +286,54 @@ fun AboutSectionRows() {
     var statusText by remember { mutableStateOf("") }
     var available by remember { mutableStateOf<ReleaseInfo?>(null) }
     var progress by remember { mutableIntStateOf(-1) }
-    // [1.4.47·卡片式UI] 计算卡片行数以便顶/中/底圆角连成一张卡。
-    val rowCount = 4 + if (available != null) 1 else 0
+    // [V160·关于卡片按标准重做] 行数随“有更新”动态变化：常规 4 行；有更新时多
+    // 「跳过此版本」「用浏览器下载」两行 → 6 行，顶/中/底圆角连成一张标准卡。
+    val rowCount = 4 + if (available != null) 2 else 0
 
-    // 当前版本（只读）
-    UpdateInfoRow(
-        label = stringResource(R.string.update_current_version),
-        value = currentVersion,
-        clickable = false,
-        shape = AboutRowShape.at(0, rowCount),
-    )
+    // [V160] 每一行都复用设置页标准 SettingsRow + RowShape + StandardRowValue，
+    // 与「在线音乐/插件管理/通用设置」等卡片完全同构（白底卡 + 固定行高 + 蓝字箭头），
+    // 彻底替换旧自建 UpdateInfoRow（group_list_item_bg + iconArea/2 缩进 + 可变 heightIn），
+    // 后者正是用户多轮反馈“关于卡片与其它卡片差别巨大”的根因。
+
+    // 当前版本（只读，无箭头）
+    val srcVersion = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.update_current_version,
+        null,
+        RowShape.at(0, rowCount),
+        true,
+        srcVersion,
+        Modifier,
+        titleText = stringResource(R.string.update_current_version),
+    ) {
+        StandardRowValue(currentVersion, arrow = false)
+    }
+
+    // [V155·状态并入蓝字] 检查状态直接作为“检查更新”行蓝字 value。
     val updateLabel = when {
         progress in 0..100 -> stringResource(R.string.update_downloading, progress)
         available != null -> stringResource(R.string.update_found, available!!.version?.toString().orEmpty())
+        statusText.isNotEmpty() -> statusText
         checking -> stringResource(R.string.update_checking)
         else -> stringResource(R.string.update_check)
     }
-    UpdateInfoRow(
-        label = stringResource(R.string.update_check),
-        value = updateLabel,
-        clickable = true,
-        onClick = {
+    val srcCheck = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.update_check,
+        null,
+        RowShape.at(1, rowCount),
+        true,
+        srcCheck,
+        Modifier.clickable(srcCheck, null, onClick = smartisanClick {
             when {
                 progress in 0..100 -> Unit
                 available != null -> {
-                    val rel = available ?: return@UpdateInfoRow
-                    val asset = rel.bestApk(supportedAbis()) ?: return@UpdateInfoRow
+                    val rel = available ?: return@smartisanClick
+                    val asset = rel.bestApk(supportedAbis()) ?: return@smartisanClick
                     if (!UpdateInstaller.canInstall(context)) {
                         statusText = context.getString(R.string.update_permission_needed)
                         context.startActivity(UpdateInstaller.manageUnknownSourcesIntent(context))
-                        return@UpdateInfoRow
+                        return@smartisanClick
                     }
                     scope.launch {
                         progress = 0
@@ -331,47 +360,70 @@ fun AboutSectionRows() {
                     })
                 }
             }
-        },
-        shape = AboutRowShape.at(1, rowCount),
-    )
-    if (statusText.isNotEmpty()) {
-        BasicText(
-            statusText,
-            style = TextStyle(
-                color = androidx.compose.ui.res.colorResource(R.color.setting_item_summary_text_color),
-                fontSize = smartisanTextSize(R.dimen.settings_item_tips_text_size),
-                platformStyle = PlatformTextStyle(includeFontPadding = true),
-            ),
-            modifier = Modifier.padding(vertical = 6.dp),
-        )
+        }),
+        titleText = stringResource(R.string.update_check),
+    ) {
+        StandardRowValue(updateLabel, arrow = true)
     }
+
+    // [V155] 状态已并入"检查更新"行蓝字，不再插裸灰字劈开卡片。
     if (available != null) {
-        UpdateInfoRow(
-            label = stringResource(R.string.update_skip),
-            value = "",
-            clickable = true,
-            onClick = {
+        val srcSkip = remember { MutableInteractionSource() }
+        SettingsRow(
+            R.string.update_skip,
+            null,
+            RowShape.at(2, rowCount),
+            true,
+            srcSkip,
+            Modifier.clickable(srcSkip, null, onClick = smartisanClick {
                 UpdateStore.skipThisVersion(context, available!!.tag)
                 available = null
                 statusText = context.getString(R.string.update_up_to_date)
-            },
-            shape = AboutRowShape.at(2, rowCount),
-        )
+            }),
+            titleText = stringResource(R.string.update_skip),
+        ) {
+            StandardRowValue("", arrow = true)
+        }
+        // [V154·直链下载] 用浏览器打开 GitHub APK 直链（弱网更稳）。
+        val srcBrowser = remember { MutableInteractionSource() }
+        SettingsRow(
+            R.string.update_browser_download,
+            null,
+            RowShape.at(3, rowCount),
+            true,
+            srcBrowser,
+            Modifier.clickable(srcBrowser, null, onClick = smartisanClick {
+                openApkDownload(context, available?.bestApk(supportedAbis()))
+            }),
+            titleText = stringResource(R.string.update_browser_download),
+        ) {
+            StandardRowValue(stringResource(R.string.update_browser_download_summary), arrow = true)
+        }
     }
-    UpdateInfoRow(
-        label = stringResource(R.string.update_github_repo),
-        value = stringResource(R.string.update_github_repo_summary),
-        clickable = true,
-        onClick = { openUrl(context, UpdateChecker.REPO_URL) },
-        shape = AboutRowShape.at(if (available != null) 3 else 2, rowCount),
-    )
-    UpdateInfoRow(
-        label = stringResource(R.string.update_open_releases),
-        value = "",
-        clickable = true,
-        onClick = { openUrl(context, UpdateChecker.RELEASES_URL) },
-        shape = AboutRowShape.at(rowCount - 1, rowCount),
-    )
+    val srcRepo = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.update_github_repo,
+        null,
+        RowShape.at(if (available != null) 4 else 2, rowCount),
+        true,
+        srcRepo,
+        Modifier.clickable(srcRepo, null, onClick = smartisanClick { openUrl(context, UpdateChecker.REPO_URL) }),
+        titleText = stringResource(R.string.update_github_repo),
+    ) {
+        StandardRowValue(stringResource(R.string.update_github_repo_summary), arrow = true)
+    }
+    val srcReleases = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.update_open_releases,
+        null,
+        RowShape.at(rowCount - 1, rowCount),
+        true,
+        srcReleases,
+        Modifier.clickable(srcReleases, null, onClick = smartisanClick { openUrl(context, UpdateChecker.RELEASES_URL) }),
+        titleText = stringResource(R.string.update_open_releases),
+    ) {
+        StandardRowValue("", arrow = true)
+    }
 }
 
 @Composable
