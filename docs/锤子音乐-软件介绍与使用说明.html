@@ -35,8 +35,8 @@ tbody tr:nth-child(even){background:rgba(127,127,127,.045)}
 </head><body><div class="wrap">
 <h1 id="_1">锤子音乐 · 软件介绍与使用说明</h1>
 <blockquote>
-<p>版本 1.4.24（versionCode 88）· 包名 <code>cn.chuizi.music</code> · 无网络权限、纯本地播放、不耗一点流量
-这份说明覆盖当前版本<strong>全部你能看得见、点得到</strong>的功能。想了解某个功能是怎么一步步做出来的，看同目录《锤子音乐-完整更新日志》。</p>
+<p>版本 1.5.1（versionCode 124）· 包名 <code>cn.chuizi.music</code> · 本地播放不联网 · 在线音乐由你主动接入
+这份说明覆盖当前版本<strong>全部你能看得见、点得到</strong>的功能。想了解某个功能是怎么一步步做出来的，看 GitHub 仓库的 <a href="https://github.com/ODDSTEP/SmartisanMusic-Revived/blob/main/CHANGELOG.md">CHANGELOG.md</a> 与提交记录。</p>
 </blockquote>
 <hr />
 <h2 id="_2">一、这是一台什么播放器</h2>
@@ -47,14 +47,14 @@ tbody tr:nth-child(even){background:rgba(127,127,127,.045)}
 <li><strong>全</strong>——10 段 EQ、压限、混响、倒放、变速、智能交叉淡化、逐字歌词、打碟搓盘、唱盘爆豆音、18 套色彩主题……该有的全有，别家没有的也有。</li>
 <li><strong>稳</strong>——每一版都对着几百条历史反馈逐条整改，把"代码写了但你看不到""改了一个坏三个""反复改不好"这类毛病一个个挖根除掉。</li>
 </ul>
-<p><strong>它不联网</strong>。整个 App 没有 INTERNET 权限，歌单、收藏、设置全在你手机本地。你不用担心隐私，也不用担心它偷跑流量。</p>
+<p><strong>本地播放不联网</strong>。扫描、播放、歌词、音效、USB 独占都不依赖网络，歌单、收藏、设置全在你手机本地。只有你主动打开「在线音乐」或点「检查更新」时，App 才会直连对应平台或 GitHub，不经过任何中转服务器，也不会上传你的本地资料。</p>
 <hr />
 <h2 id="_3">二、安装与升级（先看这里）</h2>
 <ul>
 <li><strong>覆盖安装即可</strong>：从任意老版本直接覆盖安装，歌单 / 收藏 / 设置 / 播放记录一样不丢。<strong>不用卸载、不用清数据</strong>。</li>
-<li><strong>版本确认</strong>：设置页显示 <code>1.4.24 / versionCode 88</code>。</li>
+<li><strong>版本确认</strong>：设置页显示 <code>1.5.1 / versionCode 124</code>。</li>
 <li><strong>同一签名</strong>：历代版本同一个自签名证书，放心升级。</li>
-<li><strong>权限</strong>：只有读本地音频文件的权限，没有网络权限。</li>
+<li><strong>权限</strong>：本地播放只需读取音频文件；在线音乐需要网络，仅在你使用在线功能时发起请求。</li>
 </ul>
 <hr />
 <h2 id="_4">三、三种播放引擎（设置 → 播放引擎）</h2>
@@ -254,5 +254,5 @@ tbody tr:nth-child(even){background:rgba(127,127,127,.045)}
 <li>频响预览是近似曲线，与真实滤波器有细微差别，属正常。</li>
 </ul>
 <hr />
-<p><em>这一版是 1.4.56。功能是怎么一步步改出来的、每个 bug 的根因是什么，见同目录《锤子音乐-完整更新日志》。</em></p>
+<p><em>这一版是 1.5.1。每个版本对使用者可见的变化见 GitHub 仓库的 CHANGELOG.md。</em></p>
 </div></body></html>
