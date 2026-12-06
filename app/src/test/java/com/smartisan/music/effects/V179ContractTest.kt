@@ -40,12 +40,12 @@ class V179ContractTest {
     @Test
     fun `收藏夹可见范围读写映射正确`() {
         val src = read("java/com/smartisan/music/online/bilibili/BiliSource.kt")
-        // 读：B站列表返回 attr 位字段。[V185 勘误] 私密位是 bit4(16) 不是 bit1 ——
-        // 权威文档「公开收藏夹」attr=6(0b110) 含 bit1，按 bit1 会把公开夹误判私密；
-        // 用户私密夹 attr=22(0b10110) 比 6 多出的正是 bit4。旧代码读不存在的 privacy 字段 → 永远公开。
+        // 读：B站列表返回 attr 位字段。[V186 真机实证] 私密位是 bit0(1) ——
+        // 带登录 Cookie 控制变量：privacy=1(私密)→bit0 置1(22→23)，privacy=0(公开)→bit0 清0(23→22)。
+        // bit4 两态恒为1、bit1 也不区分 —— 只有 bit0 是 B站 folder/edit 真正控制的可见范围位。
         assertTrue(
-            "读：须按 attr 位4(16) 判定私密",
-            src.contains("(f.optInt(\"attr\", 0) and 16) != 0"),
+            "读：须按 attr 位0(1) 判定私密",
+            src.contains("(f.optInt(\"attr\", 0) and 1) != 0"),
         )
         // 写：App 1=公开 而 B站 0=公开，必须反转
         assertTrue(
