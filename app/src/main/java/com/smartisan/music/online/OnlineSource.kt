@@ -115,6 +115,14 @@ interface OnlineSource {
         order: String,
     ): OnlineResult<Unit> = OnlineResult.Error("该平台不支持收藏夹排序")
 
+    /**
+     * [V185] 拉单个收藏夹的真实详情（intro/privacy）。
+     * `created/list-all` 列表接口**不返回 intro**，编辑弹窗若直接用列表值，简介永远是空 →
+     * 用户改完保存会把简介写空。打开编辑弹窗前用这个方法补一次权威值。
+     */
+    suspend fun collectionInfo(collectionId: String): OnlineResult<OnlineCollection> =
+        OnlineResult.Error("该平台不支持查询收藏夹详情")
+
     /** 重命名/编辑收藏夹信息（PiliPlus editFolder：title/intro/privacy[0私密|1公开]）。 */
     suspend fun updateCollection(
         collectionId: String,
