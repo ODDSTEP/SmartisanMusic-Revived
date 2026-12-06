@@ -92,6 +92,12 @@ private val PlaybackLyricsHorizontalPadding = 53.6.dp
 private val PlaybackLyricsLineSpacing = 4.dp
 private val PlaybackLyricsRowHeight = 24.dp
 private val PlaybackLyricsParagraphGap = 16.dp
+/**
+ * [V178·双语字幕] 译文行的尺寸：比原文小一号（13sp），与原文同一个行块内紧贴（2dp），
+ * 行块总高 24 + 18。**不参与**普通行间距（[PlaybackLyricsLineSpacing]）——
+ * 用户要求「本句与它的翻译间距小、翻译与下一句间距正常」。
+ */
+private val PlaybackLyricsTranslationRowHeight = 18.dp
 private const val PlaybackLyricsSmoothScrollMaxLineJump = 4
 private const val PlaybackLyricsManualScrollResumeDelayMillis = 2_800L
 private const val PlaybackLyricsManualScrollMarkIntervalMillis = 220L
@@ -384,12 +390,28 @@ private fun PlaybackLyricsLineText(
             overflow = TextOverflow.Clip,
             modifier = Modifier.fillMaxWidth(),
         )
+        // [V178·双语字幕] 译文紧贴原文，小一号、次要色，透明度跟随整行的远近衰减。
+        line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+            Text(
+                text = AnnotatedString(translation),
+                style =
+                    style.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = PlaybackLyricsSecondaryStyle.color.copy(alpha = style.color.alpha),
+                    ),
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            )
+        }
     }
 }
 
 private fun PlaybackLyricsLineRenderModel.rowHeight(): Dp {
     return when {
         text.isBlank() -> PlaybackLyricsParagraphGap
+        translation != null -> PlaybackLyricsRowHeight + PlaybackLyricsTranslationRowHeight
         else -> PlaybackLyricsRowHeight
     }
 }
@@ -421,6 +443,8 @@ internal data class PlaybackLyricsRenderModel(
 
 internal data class PlaybackLyricsLineRenderModel(
     val text: String,
+    /** [V178·双语字幕] 本句译文：非空时渲染为紧贴原文的第二行（小一号、次要色）。 */
+    val translation: String? = null,
     val tokens: List<PlaybackLyricsTokenRenderModel> = emptyList(),
     val activeTokenIndex: Int? = null,
 )
@@ -498,16 +522,21 @@ private fun buildTimedPlaybackLyricsRenderModel(
     lyrics: EmbeddedLyrics,
     currentPositionMs: Long,
 ): PlaybackLyricsRenderModel {
+    // [V178·双语字幕] B站双语字幕是「同一时间戳的两条相邻行」（原文 + 译文），
+    // 先合并成一行内的 text/translation，再按合并后的索引算高亮，
+    // 否则原文和译文会被当成两句独立歌词、中间隔着标准行距。
+    val merged = mergeBilingualLyricsLines(lyrics.lines)
     val activeIndex =
-        lyrics.lines.indexOfLast { (it.timestampMs ?: Long.MAX_VALUE) <= currentPositionMs }
+        merged.indexOfLast { (it.line.timestampMs ?: Long.MAX_VALUE) <= currentPositionMs }
     val focusIndex = activeIndex.takeIf { it >= 0 } ?: 0
     return PlaybackLyricsRenderModel(
         mode = PlaybackLyricsMode.Timed,
         lines =
-            lyrics.lines.mapIndexed { index, line ->
-                line.toRenderModel(
+            merged.mapIndexed { index, item ->
+                item.line.toRenderModel(
                     currentPositionMs = currentPositionMs,
                     includeTokenProgress = index == activeIndex,
+                    translation = item.translation,
                 )
             },
         focusIndex = focusIndex,
@@ -516,23 +545,68 @@ private fun buildTimedPlaybackLyricsRenderModel(
     )
 }
 
+/** 合并后的一行歌词：原文 + 可选译文（来自紧邻的同时间戳行）。 */
+private data class BilingualLyricsLine(
+    val line: EmbeddedLyricsLine,
+    val translation: String? = null,
+)
+
+/**
+ * [V178·双语字幕] 相邻两行时间戳完全一致、且都不是逐字歌词、文本不相同 → 判定为「原文 + 译文」，
+ * 合成一行。逐字歌词（tokens 非空）不参与，避免破坏卡拉OK逐字进度。
+ */
+private fun mergeBilingualLyricsLines(lines: List<EmbeddedLyricsLine>): List<BilingualLyricsLine> {
+    val result = mutableListOf<BilingualLyricsLine>()
+    var i = 0
+    while (i < lines.size) {
+        val current = lines[i]
+        val next = lines.getOrNull(i + 1)
+        val sameTimestamp =
+            current.timestampMs != null &&
+                next?.timestampMs != null &&
+                current.timestampMs == next.timestampMs
+        val canPair =
+            sameTimestamp &&
+                current.tokens.isEmpty() &&
+                next!!.tokens.isEmpty() &&
+                current.text.isNotBlank() &&
+                next.text.isNotBlank() &&
+                !current.text.equals(next.text, ignoreCase = true)
+        if (canPair) {
+            result += BilingualLyricsLine(current, next!!.text)
+            i += 2
+        } else {
+            result += BilingualLyricsLine(current)
+            i += 1
+        }
+    }
+    return result
+}
+
 private fun buildStaticPlaybackLyricsRenderModel(
     lyrics: EmbeddedLyrics
-): PlaybackLyricsRenderModel =
-    PlaybackLyricsRenderModel(
+): PlaybackLyricsRenderModel {
+    val merged = mergeBilingualLyricsLines(lyrics.lines)
+    return PlaybackLyricsRenderModel(
         mode = PlaybackLyricsMode.Static,
         lines =
-            lyrics.lines.map { line ->
-                line.toRenderModel(currentPositionMs = 0L, includeTokenProgress = false)
+            merged.map { item ->
+                item.line.toRenderModel(
+                    currentPositionMs = 0L,
+                    includeTokenProgress = false,
+                    translation = item.translation,
+                )
             },
         focusIndex = 0,
         alphaAnchorIndex = 0,
         highlightedIndex = null,
     )
+}
 
 private fun EmbeddedLyricsLine.toRenderModel(
     currentPositionMs: Long,
     includeTokenProgress: Boolean,
+    translation: String? = null,
 ): PlaybackLyricsLineRenderModel {
     val activeTokenIndex =
         if (includeTokenProgress && tokens.isNotEmpty()) {
@@ -544,6 +618,7 @@ private fun EmbeddedLyricsLine.toRenderModel(
         }
     return PlaybackLyricsLineRenderModel(
         text = text,
+        translation = translation,
         tokens =
             tokens.mapIndexed { index, token ->
                 PlaybackLyricsTokenRenderModel(

@@ -36,15 +36,22 @@ class NeteaseSource(private val context: Context) : OnlineSource {
         private const val TAG = "NeteaseSource"
         private const val BASE = "https://music.163.com"
         private const val CRED_KEY = "netease_cred"
-        // [V175·二维码风控] 网易对明文扫码接口按 UA + 会话 Cookie 风控：
-        // 默认移动端 UA 且无 Cookie 时返回登录页 HTML（日志里排查到"网易返回了网页而非数据"）。
-        // 社区通行做法（NeteaseCloudMusicApi / netease-mcp 等）：桌面浏览器 UA + os=pc;appver cookie。
+        // [V178·二维码接口纠错] 旧的 /login/qr/key、/login/qr/check 是 NeteaseCloudMusicApi
+        // 的**路由名**，不是网易的 URL：直接 GET 会 302 跳登录页 → 真机拿到 HTML，
+        // 日志里就是"网易返回了网页而非数据（风控拦截）"。UA/Cookie 不是主因。
+        // 实测（2026-12-07 沙箱）网易真正可用的明文接口：
+        //   POST https://music.163.com/api/login/qrcode/unikey  body: type=1
+        //        → 200 {"code":200,"unikey":"..."}（unikey 在**顶层**，不在 data 里）
+        //   GET  https://music.163.com/api/login/qrcode/client/login?key=..&type=1
+        //        → {"code":801,"message":"等待扫码"}，803 成功时顶层带 cookie
+        // 桌面 UA + os=pc 仍保留：网易对移动端 UA 会额外加验证。
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         private val QR_HEADERS = listOf(
             "User-Agent: $DESKTOP_UA",
             "Cookie: os=pc; appver=2.10.13",
             "Accept: application/json, text/plain, */*",
+            "Referer: $BASE/",
         )
     }
 
@@ -158,11 +165,13 @@ class NeteaseSource(private val context: Context) : OnlineSource {
     }
 
     override suspend fun qrKey(): OnlineResult<QrSession> = withContext(Dispatchers.IO) {
-        // /login/qr/key 是明文接口（return JSON），二维码内容 = https://music.163.com/login?codekey=xxx
-        val resp = when (val r = OnlineHttpClient.get(
-            "$BASE/login/qr/key?timestamp=${System.currentTimeMillis()}",
+        // [V178] 网易明文取码接口是 POST /api/login/qrcode/unikey（body type=1）。
+        // 旧实现 GET /login/qr/key 是社区封装的路由名，网易侧不存在 → 302 → HTML。
+        val resp = when (val r = OnlineHttpClient.post(
+            "$BASE/api/login/qrcode/unikey",
+            FormBody.Builder().add("type", "1").build(),
+            headers = QR_HEADERS,
             referer = "$BASE/",
-            headers = QR_HEADERS, // [V175] 桌面 UA + os=pc cookie，避免被风控返回登录页 HTML
         )) {
             is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
@@ -170,8 +179,13 @@ class NeteaseSource(private val context: Context) : OnlineSource {
         guardJson(resp.body)?.let { return@withContext it }
         runCatching {
             val j = JSONObject(resp.body)
-            if (j.optInt("code", -1) != 200) return@runCatching OnlineResult.Error("二维码 key 失败")
-            val key = j.optJSONObject("data")?.optString("unikey").orEmpty()
+            if (j.optInt("code", -1) != 200) {
+                return@runCatching OnlineResult.Error("二维码 key 失败（code=${j.optInt("code")}）")
+            }
+            // unikey 在顶层（实测返回 {"code":200,"unikey":"..."}），兼容部分封装包的 data.unikey。
+            val key = j.optString("unikey").ifEmpty {
+                j.optJSONObject("data")?.optString("unikey").orEmpty()
+            }
             if (key.isEmpty()) return@runCatching OnlineResult.Error("无 unikey")
             val qrContent = "https://music.163.com/login?codekey=$key"
             OnlineResult.Success(QrSession(key, qrContent, qrContent))
@@ -179,10 +193,11 @@ class NeteaseSource(private val context: Context) : OnlineSource {
     }
 
     override suspend fun qrCheck(key: String): OnlineResult<QrCheckResult> = withContext(Dispatchers.IO) {
+        // [V178] 轮询同样换成网易真实明文接口 /api/login/qrcode/client/login。
         val resp = when (val r = OnlineHttpClient.get(
-            "$BASE/login/qr/check?key=$key&timestamp=${System.currentTimeMillis()}",
+            "$BASE/api/login/qrcode/client/login?key=$key&type=1",
             referer = "$BASE/",
-            headers = QR_HEADERS, // [V175] 同 key 接口，轮询也需桌面 UA + os=pc cookie
+            headers = QR_HEADERS,
         )) {
             is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)

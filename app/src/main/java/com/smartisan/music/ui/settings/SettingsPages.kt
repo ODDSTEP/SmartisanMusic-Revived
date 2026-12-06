@@ -908,9 +908,17 @@ internal fun SettingsRootPage(
         }
         // [1.4.47·账号集中管理] 在线音乐账号（登录/退出）从平台页移入设置页统一区。
         SettingsSection(R.string.online_music) {
-            com.smartisan.music.online.ui.OnlineAccountsSection()
-            // [V173] 下载品质：全局默认 + 每平台覆盖
-            com.smartisan.music.online.ui.DownloadQualitySection()
+            // [V178·同卡衔接] 账号行与「下载品质」属于**同一张卡**：把总行数（账号数 + 下载品质 1 行）
+            // 一起传给两边算 RowShape —— 首项 Top、中间 Middle、末项 Bottom，相邻项直角衔接。
+            // 旧版 DownloadQualitySection 写死 RowShape.Single → 在账号卡下面又开一张四角全圆的卡。
+            val onlineSources by com.smartisan.music.online.SourceRegistry.sources.collectAsState()
+            val accountRows = onlineSources.size
+            val totalRows = accountRows + 1
+            com.smartisan.music.online.ui.OnlineAccountsSection(extraRowsBelow = 1)
+            com.smartisan.music.online.ui.DownloadQualitySection(
+                rowIndex = accountRows,
+                rowCount = totalRows,
+            )
         }
         // [1.4.47·插件管理] 已装插件的启用/停用/卸载：默认开可关，用户只用原生源时可全关。
         SettingsSection(R.string.online_plugin_manage) {

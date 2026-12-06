@@ -32,7 +32,13 @@ import kotlinx.coroutines.launch
  * 与「界面/关于」等卡的行完全一致（固定行高/统一边距/状态色/跑马灯/置灰），修手绘截字。
  */
 @Composable
-internal fun OnlineAccountsSection() {
+internal fun OnlineAccountsSection(
+    /**
+     * [V178·同卡衔接] 本组件下方同一张卡里还有几行（设置页把「下载品质」行接在后面）。
+     * 行形状按 `index / (账号数 + extraRowsBelow)` 计算，末项才是 Bottom，相邻项直角衔接。
+     */
+    extraRowsBelow: Int = 0,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val sources by SourceRegistry.sources.collectAsState(initial = emptyList())
@@ -67,7 +73,7 @@ internal fun OnlineAccountsSection() {
         SettingsRow(
             R.string.online_music, // 占位；titleText 非空优先，不会取该资源
             if (loggedIn && nickname.isNotEmpty()) "已登录：$nickname" else null,
-            RowShape.at(index, sources.size),
+            RowShape.at(index, sources.size + extraRowsBelow),
             canLogin || loggedIn,
             sourceRef,
             Modifier.clickable(

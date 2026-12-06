@@ -650,20 +650,26 @@ class BiliSource(private val context: Context) : OnlineSource {
                     // 对齐 B站「听视频」效果：把每行 from（视频时间轴秒，与 DASH 音频共用 PTS）
                     // 转成 [mm:ss.xx]content，现有在线歌词管道会解析成带 timestampMs 的同步行，
                     // 大播放页歌词据此逐行高亮滚动。缺 from 的行回退为纯文本（不破坏无字幕时间轴视频）。
-                    (0 until body.length()).mapNotNull { i ->
-                        val item = body.optJSONObject(i) ?: return@mapNotNull null
+                    // [V178·双语字幕] 部分视频的单条 cue 里就带「外文\n中文」两行（UP主人工双语字幕）。
+                    // 旧实现整条塞进一行 LRC → 换行被 LRC 行解析吃掉/截断，实机表现是原文与译文挤在同一行。
+                    // 现在按行拆开，每行都带**同一个** from 时间戳；歌词渲染层把「同时间戳相邻两行」
+                    // 识别为原文+译文，渲染成紧贴的两行（见 PlaybackPanels.mergeBilingualLyricsLines）。
+                    (0 until body.length()).flatMap { i ->
+                        val item = body.optJSONObject(i) ?: return@flatMap emptyList()
                         val raw = item.optString("content").takeIf { it.isNotBlank() }
-                            ?: return@mapNotNull null
+                            ?: return@flatMap emptyList()
                         // [V171] 用户对照 B站 App 截图确认：AI 字幕原样就带「♪ … ♪」，
                         // 所以**一个字都不许改**。这里只跳过「整行只有符号/空白」的空行，
                         // 绝不裁剪 ♪ —— 上一版把 ♪ 修掉了，等于篡改用户要的字幕原文。
                         val content = raw.trim()
                         if (content.isEmpty() || content.all { it in "♪♫.。…·-—~～、,， \u00A0" }) {
-                            return@mapNotNull null
+                            return@flatMap emptyList()
                         }
+                        val parts = content.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                        if (parts.isEmpty()) return@flatMap emptyList()
                         val fromSec = item.optDouble("from", -1.0)
-                        if (fromSec < 0) content // 无时间戳 → 纯文本行兜底
-                        else "${formatLrcTimestamp(fromSec)}$content"
+                        // 无时间戳 → 纯文本行兜底；有时间戳 → 每行都打同一个时间标签。
+                        if (fromSec < 0) parts else parts.map { "${formatLrcTimestamp(fromSec)}$it" }
                     }
                 }.getOrDefault(emptyList())
                 // [V171·排障增强] 用户要求日志能直接核对「点开的是哪个视频、取到的是什么字幕」：

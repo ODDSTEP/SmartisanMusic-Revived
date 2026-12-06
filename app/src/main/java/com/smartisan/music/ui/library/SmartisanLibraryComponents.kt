@@ -13,10 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
@@ -165,8 +170,20 @@ internal fun Modifier.cardTextureMonet(@DrawableRes resource: Int): Modifier {
     val tint = rememberMonetContentTint()
     if (tint == null) return this.smartisanPainterBackground(painter)
     return this.drawBehind {
+        // [V178·圆角亮块] 主题色雾必须**跟随 painter 的透明形状**，否则满矩形 drawRect
+        // 会把 9-patch 圆角之外的透明区域一起染色 —— 实机表现就是「弹窗左右上角明明是圆的，
+        // 旁边却凸出一块亮斑把形状补成直角」。
+        // 用 saveLayer 隔离成离屏层：先画 painter，再 SrcAtop 叠色（只在已有像素处上色、保持 alpha），
+        // 最后整体合成回画布，确保不会染到背后已绘制的内容。
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+        }
         with(painter) { draw(size = size) }
-        drawRect(monetContentBrush(tint, MonetContentGlowRadius))
+        drawRect(
+            monetContentBrush(tint, MonetContentGlowRadius),
+            blendMode = BlendMode.SrcAtop,
+        )
+        drawIntoCanvas { canvas -> canvas.restore() }
     }
 }
 
