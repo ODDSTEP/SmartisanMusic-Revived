@@ -44,7 +44,7 @@ class V169ContractTest {
         assertTrue("注册表须能按 URL 取头", headersReg.contains("fun headersFor"))
         assertTrue("播放桥须登记请求头", bridge.contains("OnlineStreamHeaders.register("))
         assertTrue("mp4/aac 须直连 http（Uri.parse(url)）而非先下载",
-            bridge.contains("return buildMediaItem(ready, Uri.parse(url))"))
+            bridge.contains("return buildMediaItem(enriched, Uri.parse(url))"))
         assertTrue("flac 须保守走缓存路径", bridge.contains("streamMime != \"audio/flac\""))
     }
 

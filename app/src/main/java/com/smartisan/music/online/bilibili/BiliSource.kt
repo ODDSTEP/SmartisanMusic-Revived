@@ -875,17 +875,21 @@ class BiliSource(private val context: Context) : OnlineSource {
         }
         val safeTitle = title.trim().takeIf { it.isNotEmpty() }
             ?: return@withContext OnlineResult.Error("标题不能为空")
-        val r = postForm(
-            "/x/v3/fav/folder/edit",
-            mapOf(
-                "title" to safeTitle,
-                "intro" to intro.trim(),
-                "privacy" to (if (privacy == 1) "0" else "1"), // App 1=公开 → B站 0=公开
-                "cover" to "",
-                "csrf" to csrf,
-                "media_id" to collectionId,
-            ),
+        // [V181·保存简介/可见范围失效] B站 folder/edit 的 cover 是「非必要」字段：
+        // 传 cover= 空串会触发它的封面审核/覆盖分支，实测会导致 title/intro/privacy 不生效
+        // （返回 code=0 但内容没改）。社区实现（bpi-rs fav_folder_edit）都是 cover 非空才加这个字段。
+        // 所以这里只在有封面时才传 cover，编辑标题/简介/可见范围一律不带 cover。
+        val fields = mutableMapOf(
+            "title" to safeTitle,
+            "intro" to intro.trim(),
+            "privacy" to (if (privacy == 1) "0" else "1"), // App 1=公开 → B站 0=公开
+            "csrf" to csrf,
+            "media_id" to collectionId,
         )
+        // 关键：编辑标题/简介/可见范围一律不带 cover —— 带空 cover 会命中 B站封面审核分支，
+        // 导致本次修改被吞（code=0 但简介/可见范围不变）。不传 cover 则保留原封面。
+        val r = postForm("/x/v3/fav/folder/edit", fields)
+        AppLog.i(TAG, "编辑收藏夹 media_id=$collectionId privacy=${fields["privacy"]} intro=${intro.trim()} result=$r")
         if (r is OnlineResult.Error) OnlineResult.Error(r.reason) else OnlineResult.Success(Unit)
     }
 

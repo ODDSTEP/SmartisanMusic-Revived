@@ -1538,27 +1538,6 @@ fun PlaybackScreen(
                         com.smartisan.music.online.OnlinePlaybackBridge.trackFromMediaItem(it)
                     }
             },
-            onOnlineCancelFavorite = {
-                showMorePanel = false
-                val item = state.mediaItem ?: return@PlaybackMoreActionOverlays
-                val track =
-                    com.smartisan.music.online.OnlinePlaybackBridge.trackFromMediaItem(item)
-                        ?: return@PlaybackMoreActionOverlays
-                val source =
-                    com.smartisan.music.online.SourceRegistry.get(track.sourceId)
-                        ?: return@PlaybackMoreActionOverlays
-                scope.launch {
-                    val inIds = when (val r = source.favoriteState(track)) {
-                        is com.smartisan.music.online.OnlineResult.Success -> r.data.inCollectionIds
-                        else -> emptyList()
-                    }
-                    val msg = when (val r = source.setFavorite(track, emptyList(), inIds)) {
-                        is com.smartisan.music.online.OnlineResult.Success -> "已取消收藏"
-                        is com.smartisan.music.online.OnlineResult.Error -> "取消收藏失败：${r.reason}"
-                    }
-                    context.toastText(msg)
-                }
-            },
             onOnlineViewArtist = {
                 // [V173·没反应根治] 统一走 OnlineIntents：App scheme→网页→搜索三级兜底 + toast 反馈，
                 // 不再静默 return。取不到 track 也明确告知，而不是点了毫无反应。

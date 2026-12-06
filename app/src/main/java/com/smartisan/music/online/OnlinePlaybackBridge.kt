@@ -274,16 +274,33 @@ object OnlinePlaybackBridge {
                 }
             }
         }
-        val url = ready.streamUrl ?: return null
+        // [V183·歌名/UP主准确识别] B站收藏夹曲目 stream() 返回的 track 不带 owner，
+        // artist 为空 → 大播放页标题栏和通知栏只剩标题、歌手空。这里在入队前反查一次 UP 主补进
+        // artist/artistId（复用 V180 下载路径同款 resolveUploader），MediaMetadata 就准了。
+        // 只在 artist 为空时反查；有名字的曲目零开销。prepareItem 本身在协程里，不阻塞起播。
+        val enriched = if (ready.artist.isBlank()) {
+            when (val up = source.resolveUploader(ready)) {
+                is OnlineResult.Success -> {
+                    val (mid, name) = up.data
+                    ready.copy(
+                        artist = name.ifBlank { ready.artist },
+                        artistId = mid.ifBlank { ready.artistId },
+                    )
+                }
+                is OnlineResult.Error -> ready
+            }
+        } else ready
+
+        val url = enriched.streamUrl ?: return null
         // [V169·直接在线播放] m4a/mp4(AAC) 不再整首下载：登记请求头后把 http URL 直接交给
         // Media3（TranscodingDataSource 对 http(s) 直通 DefaultHttpDataSource），实现边下边播、
         // 点开即响。flac 容器保守走原缓存路径（Media3 对 flac-in-mp4 支持未知，避免踩坑）。
         if (ready.streamMime != "audio/flac") {
             OnlineStreamHeaders.register(url, ready.headers)
             AppLog.i(TAG, "在线流直连入队（不下载）: ${ready.title} host=${OnlineHttpClient.hostOf(url)}")
-            return buildMediaItem(ready, Uri.parse(url))
+            return buildMediaItem(enriched, Uri.parse(url))
         }
-        val cached = OnlineStreamCache.ensure(context, ready, url)
+        val cached = OnlineStreamCache.ensure(context, enriched, url)
         val localUri = when (cached) {
             is OnlineResult.Success -> Uri.fromFile(cached.data)
             is OnlineResult.Error -> {
@@ -291,7 +308,7 @@ object OnlinePlaybackBridge {
                 return null
             }
         }
-        return buildMediaItem(ready, localUri)
+        return buildMediaItem(enriched, localUri)
     }
 
     private fun buildMediaItem(track: OnlineTrack, localUri: Uri): MediaItem {

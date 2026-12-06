@@ -256,7 +256,9 @@ internal fun LyricsManageOverlay(
             Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .cardTextureMonet(R.drawable.revone_global_dialog_shape_background)
+                // [V182·举一反三] 与编辑歌曲信息弹窗同款错误：底部弹窗标题栏 + 四角圆角卡
+                // → 左右上角冒圆角、不满宽。改白色直角 message_background，下缘与标题栏无缝衔接。
+                .cardTextureMonet(R.drawable.revone_global_dialog_message_background)
                 .padding(horizontal = dimensionResource(R.dimen.menu_dialog_horizontal_distance))
                 .padding(top = 10.dp, bottom = 18.dp)
                 .verticalScroll(rememberScrollState()),

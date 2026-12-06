@@ -2,6 +2,7 @@ package com.smartisan.music.online.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -47,6 +48,15 @@ internal fun CollectionDetailPage(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<OnlineTrack>>(emptyList()) }
+    // [V184] 双击小播放栏定位当前播放歌曲：与本地歌曲页同款 ImmersiveLocateEffect 机制。
+    // 在线曲目的 mediaId 由 onlineMediaId(track) 生成，列表占位项与播放项同构，可直接比对。
+    val listState = rememberLazyListState()
+    com.smartisan.music.ui.shell.ImmersiveLocateEffect(listState) {
+        tracks.indexOfFirst {
+            com.smartisan.music.online.OnlinePlaybackBridge.onlineMediaId(it) ==
+                com.smartisan.music.ui.shell.ImmersiveScrollBus.targetMediaId
+        }
+    }
     var localMessage by remember { mutableStateOf("加载中…") }
     var keyword by remember { mutableStateOf("") }
     var page by remember { mutableStateOf(0) }
@@ -321,6 +331,7 @@ internal fun CollectionDetailPage(
         // 小播放栏是浮动覆盖层（出现时自己浮到内容上方），列表无需再为它预留空白。
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
+            state = listState,
         ) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 SmartisanSongRow(

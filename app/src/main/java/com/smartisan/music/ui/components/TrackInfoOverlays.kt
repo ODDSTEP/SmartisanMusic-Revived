@@ -735,9 +735,13 @@ private fun TrackInfoEditOverlay(
             Modifier
                 .fillMaxWidth()
                 .imePadding()
-                // [V171·改对了] 这里才是「编辑歌曲信息」弹层（歌曲/歌手/专辑三个文本框），
-                // 按用户指定的标准：弹窗白底 + 输入框灰底，与「设置-均衡器-播放速度」弹窗一致。
-                .cardTextureMonet(R.drawable.revone_global_dialog_shape_background)
+                // [V182·圆角终于修对] 这里才是「编辑歌曲信息」弹层（歌曲/歌手/专辑三个文本框）。
+                // 用户反馈多轮："弹窗背景左右上角怎么还是圆角、怎么没填满"。根因：这里用了
+                // revone_global_dialog_shape_background（四角圆角白卡），拼在 SmartisanMenuTitleBar
+                // （左右上角圆、下缘直角）下面 → 内容卡左右上角冒圆角、比标题栏窄、留白。
+                // 正确（与已修好的编辑收藏夹/登录弹窗同款）：revone_global_dialog_message_background
+                // 白色**直角**卡，下缘与标题栏无缝衔接、满宽。V171 的"改对了"是错的。
+                .cardTextureMonet(R.drawable.revone_global_dialog_message_background)
                 .padding(horizontal = dimensionResource(R.dimen.menu_dialog_horizontal_distance))
                 .padding(top = 10.dp, bottom = 18.dp)
                 .verticalScroll(rememberScrollState()),

@@ -303,16 +303,20 @@ internal fun NavigationEditorOverlay(
                 }
             }
 
+            // [V181·弹窗整体错乱根治] V179 把这里从固定 height 改成 heightIn(min=...)，
+            // 在 fillMaxSize 的父容器约束下高度会膨胀到撑满屏幕，导致标题栏被顶到状态栏下、
+            // 图标挤成顶部一排、下方整片空白。改回**确定高度**：行数 × 单行高。
+            // 本地 overflow 项在前，在线平台紧跟其后，每行 5 个、自然换行。
+            val gridCells: List<NavigationEditorCell> =
+                draft.overflowDestinations.map { NavigationEditorCell.Native(it) } +
+                    undockedTabs.map { NavigationEditorCell.Online(it) }
+            val gridRows = gridCells.chunked(5).ifEmpty { listOf(emptyList()) }
+            val rowHeight = dimensionResource(R.dimen.navigation_editor_overflow_height)
             Box(
                 Modifier.fillMaxWidth()
-                    .heightIn(min = dimensionResource(R.dimen.navigation_editor_overflow_height))
+                    .height(rowHeight * gridRows.size)
                     .background(colorResource(R.color.tab_bar_top_background))
             ) {
-                // [V179·混合网格] 本地 overflow 项在前，在线平台紧跟其后，每行 5 个、自然换行。
-                val gridCells: List<NavigationEditorCell> =
-                    draft.overflowDestinations.map { NavigationEditorCell.Native(it) } +
-                        undockedTabs.map { NavigationEditorCell.Online(it) }
-                val gridRows = gridCells.chunked(5).ifEmpty { listOf(emptyList()) }
                 Column(
                     Modifier.fillMaxWidth()
                         .onGloballyPositioned { overflowBounds = it.boundsInRoot() }
@@ -323,7 +327,7 @@ internal fun NavigationEditorOverlay(
                     gridRows.forEach { rowCells ->
                         Row(
                             Modifier.fillMaxWidth()
-                                .height(dimensionResource(R.dimen.navigation_editor_overflow_height))
+                                .height(rowHeight)
                         ) {
                             rowCells.forEach { gridCell(it) }
                             repeat((5 - rowCells.size).coerceAtLeast(0)) {

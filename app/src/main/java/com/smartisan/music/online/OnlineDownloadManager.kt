@@ -6,12 +6,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Build
+import android.widget.Toast
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.smartisan.music.data.tags.SongTagEditor
 import com.smartisan.music.diagnostics.AppLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,6 +109,8 @@ object OnlineDownloadManager {
 
         update(DownloadState(key, track.title, 0, Phase.Preparing))
         notify(context, track.title, 0, Phase.Preparing, "准备中…")
+        // [V182] 悬浮文字提醒：Toast 有字数上限会被暴力截断，先裁标题再拼后缀，保证后缀完整。
+        toastDownload(context, track.title, "开始下载")
 
         runCatching {
             AppLog.i(TAG, "开始下载 bvid/id=${track.id} title=${track.title} quality=$quality")
@@ -210,6 +214,7 @@ object OnlineDownloadManager {
 
                 update(DownloadState(key, track.title, 100, Phase.Done))
                 notify(context, track.title, 100, Phase.Done, "已保存到 $DIR")
+                toastDownload(context, title, "下载完成")
                 AppLog.i(
                     TAG,
                     "下载完成 $savedName (${bytes} bytes) 歌词=${lyricLines.size}行 歌手=$artist",
@@ -291,6 +296,23 @@ object OnlineDownloadManager {
 
     private fun sanitizeFileName(raw: String): String =
         raw.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").trim().take(80)
+
+    /**
+     * [V182] 下载起止的悬浮文字提醒。
+     *
+     * 真机 Toast 有显示宽度上限，超出会**暴力截断**（连末尾的"下载完成"都看不到）。
+     * 用户要求：标题裁剪、书名号包裹，且"开始下载/下载完成"四个字必须完整显示。
+     * 做法：标题最多 12 个字符（中文按 1 字、超长加 …），再拼「《标题》+后缀」。
+     * 总长约 18 字，常规屏宽放得下；Toast 必须在主线程发。
+     */
+    private suspend fun toastDownload(context: Context, rawTitle: String, suffix: String) {
+        val cleaned = rawTitle.trim().replace(Regex("[\\r\\n]"), " ")
+        val short = if (cleaned.length > 12) cleaned.take(11) + "…" else cleaned
+        val text = "《$short》$suffix"
+        withContext(Dispatchers.Main) {
+            runCatching { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     private fun notify(
         context: Context,

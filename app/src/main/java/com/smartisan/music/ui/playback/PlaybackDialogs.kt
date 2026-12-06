@@ -49,7 +49,6 @@ internal data class PlaybackMoreActionCallbacks(
     // [V152·在线曲目专用菜单] 默认空实现，避免本地曲目调用点改动。
     val onOnlineAddNext: () -> Unit = {},
     val onOnlineChangeCollection: () -> Unit = {},
-    val onOnlineCancelFavorite: () -> Unit = {},
     val onOnlineViewArtist: () -> Unit = {},
     val onOnlineDownload: () -> Unit = {},
     // [V172] 在线曲目「喜欢/取消喜欢」= 平台侧点赞/取消点赞（与本地「我喜欢」是两个概念）。
@@ -256,8 +255,8 @@ private data class MoreActionItem(
     val onClick: () -> Unit,
 )
 
-/** [V172·大播放页在线专用菜单] 在线曲目 8 项（两行各 4）：
- * 加到播放队列 / 更改收藏夹（星形）/ 取消收藏（金黄星）/ 查看UP主 + 喜欢（爱心）/ 播放定时 / 音频输出 / 歌词。 */
+/** [V183·大播放页在线专用菜单] 在线曲目 8 项（两行各 4，4 列网格排满不落单）：
+ * 加到播放队列 / 更改收藏夹（星形）/ 查看UP主 / 下载 / 喜欢（爱心）/ 播放定时 / 音频输出 / 歌词。取消收藏已在 V183 去掉，补位后正好两行。 */
 private fun buildOnlineMoreActions(
     callbacks: PlaybackMoreActionCallbacks,
     liked: Boolean,
@@ -273,12 +272,6 @@ private fun buildOnlineMoreActions(
         iconRes = R.drawable.menu_icon_star_gold,
         pressedIconRes = R.drawable.menu_icon_star,
         onClick = callbacks.onOnlineChangeCollection,
-    ),
-    MoreActionItem(
-        labelRes = R.string.online_cancel_favorite,
-        iconRes = R.drawable.menu_icon_star,
-        pressedIconRes = R.drawable.menu_icon_star_gold,
-        onClick = callbacks.onOnlineCancelFavorite,
     ),
     MoreActionItem(
         labelRes = R.string.online_view_uploader,
