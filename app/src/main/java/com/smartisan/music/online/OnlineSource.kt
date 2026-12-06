@@ -95,6 +95,15 @@ interface OnlineSource {
     suspend fun reportProgress(track: OnlineTrack, playedSeconds: Int): OnlineResult<Unit> =
         OnlineResult.Success(Unit)
 
+    /**
+     * [V174·查看UP主] 解析曲目的发布者账号（mid + 名字）。
+     * 收藏夹列表接口通常不带 UP 主信息，默认实现只能返回曲目自带的字段；
+     * 支持反查的平台（B站）重写它，用 bvid 调详情接口补出 mid，供跳转主页使用。
+     * 返回 Pair(mid, name)，任一可为空，由 UI 决定跳转/兜底。
+     */
+    suspend fun resolveUploader(track: OnlineTrack): OnlineResult<Pair<String, String>> =
+        OnlineResult.Success(track.artistId to track.artist)
+
     // ---- [1.4.47·收藏夹列表页] 收藏夹排序/编辑（参考 PiliPlus，默认=不支持，避免破坏插件源） ----
 
     /**

@@ -446,6 +446,39 @@ class BiliSource(private val context: Context) : OnlineSource {
         )
     }
 
+    /**
+     * [V174·查看UP主] 收藏夹列表（x/v3/fav/resource/list）的 media 不带 owner，
+     * 所以 track.artistId/artist 恒空，点"查看UP主"只会弹"没有信息"。
+     * 用 bvid 调官方详情接口 /x/web-interface/view 反查 data.owner.mid/name（该接口无需 WBI 签名，
+     * 2026-12-06 联网核对：返回 owner.mid/name/face）。有 midpoint 就直接用，省一次请求。
+     */
+    override suspend fun resolveUploader(track: OnlineTrack): OnlineResult<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            // 只有 mid 已经拿到才省请求；仅有名字（收藏夹 author 字段常见）仍要反查 mid，
+            // 否则会退化成"按名字搜索"而不是直达 UP 主主页。
+            if (track.artistId.isNotBlank()) {
+                return@withContext OnlineResult.Success(track.artistId to track.artist)
+            }
+            val bvid = track.id.substringBefore(':')
+            if (bvid.isBlank()) return@withContext OnlineResult.Success("" to "")
+            val resp = when (val r = OnlineHttpClient.get(
+                "$API/x/web-interface/view?bvid=$bvid",
+                referer = REFERER,
+                headers = listOf("Cookie: ${cookieHeader()}"),
+            )) {
+                is OnlineResult.Success -> r.data
+                is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
+            }
+            val data = when (val r = parseBiliBody(resp.body)) {
+                is OnlineResult.Success -> r.data
+                is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
+            }
+            val owner = data.optJSONObject("owner")
+            val mid = owner?.optLong("mid")?.takeIf { it > 0 }?.toString().orEmpty()
+            val name = owner?.optString("name").orEmpty()
+            OnlineResult.Success(mid to name)
+        }
+
     // ---- 播放直链（DASH 音频，FLAC 优先） ----
     override suspend fun stream(track: OnlineTrack, quality: Int): OnlineResult<OnlineTrack> = withContext(Dispatchers.IO) {
         val (bvid, idCid) = parseId(track.id)

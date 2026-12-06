@@ -1568,7 +1568,9 @@ fun PlaybackScreen(
                 if (track == null) {
                     context.toastText(context.getString(R.string.online_view_uploader_unavailable))
                 } else {
-                    com.smartisan.music.online.OnlineIntents.openUploader(context, track)
+                    scope.launch {
+                        com.smartisan.music.online.OnlineIntents.openUploader(context, track)
+                    }
                 }
             },
             // [V173·下载入口] 大播放页在线曲目下载

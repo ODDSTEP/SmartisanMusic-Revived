@@ -21,6 +21,7 @@ import com.smartisan.music.online.OnlinePlaybackBridge.PlayMode
 import com.smartisan.music.ui.components.SmartisanTitleBarAction
 import com.smartisan.music.ui.components.TrackActionItem
 import com.smartisan.music.ui.components.TrackActionsOverlay
+import com.smartisan.music.ui.library.cardTextureMonet
 import com.smartisan.music.ui.songs.SmartisanSongRow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -60,8 +61,6 @@ internal fun CollectionDetailPage(
     var infoTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     // [V152·查看UP主] 非空时列表显示该UP主在本平台的搜索结果（不是收藏夹内容）
     var artistQuery by remember { mutableStateOf<String?>(null) }
-    // [V173·取消收藏二次确认] 点取消收藏先弹确认框，确认后才执行并记入撤销历史
-    var confirmUnfavorite by remember { mutableStateOf<OnlineTrack?>(null) }
     // [V173·操作历史面板] 编辑收藏夹里点「操作记录」打开，逐条可撤销
     var showHistory by remember { mutableStateOf(false) }
 
@@ -144,17 +143,8 @@ internal fun CollectionDetailPage(
                     manageTrack = t
                 },
             )
-            add(
-                TrackActionItem(
-                    labelRes = R.string.online_cancel_favorite,
-                    iconRes = R.drawable.menu_icon_star,
-                    pressedIconRes = R.drawable.menu_icon_star_gold,
-                    enabled = canManage && favoriteIds.isNotEmpty(),
-                ) {
-                    menuTrack = null
-                    confirmUnfavorite = t // [V173] 先二次确认，确认后在弹窗回调里执行+记历史
-                },
-            )
+            // [V174] 去掉「取消收藏」菜单项：8 项在 4 列网格里正好 4+4 排满，不再落单。
+            // 取消收藏仍可从编辑收藏夹页的操作入口完成，本菜单不再重复提供。
             add(
                 TrackActionItem(
                     labelRes = if (menuLiked) R.string.cancel_love else R.string.love,
@@ -207,8 +197,10 @@ internal fun CollectionDetailPage(
                     iconRes = R.drawable.more_select_icon_artist,
                 ) {
                     menuTrack = null
-                    if (!com.smartisan.music.online.OnlineIntents.openUploader(context, t, source.sourceId)) {
-                        onMessage("无法打开 UP 主主页")
+                    scope.launch {
+                        if (!com.smartisan.music.online.OnlineIntents.openUploader(context, t, source.sourceId)) {
+                            onMessage("无法打开 UP 主主页")
+                        }
                     }
                 },
             )
@@ -406,44 +398,6 @@ internal fun CollectionDetailPage(
     infoTrack?.let { t ->
         OnlineTrackInfoSheet(track = t, sourceName = source.displayName, onDismiss = { infoTrack = null })
     }
-    // [V173·取消收藏二次确认] 确认后执行取消收藏并记入撤销历史（含原收藏夹 id，供撤销加回）
-    confirmUnfavorite?.let { t ->
-        OnlineConfirmDialog(
-            title = "取消收藏",
-            message = "确定从「${collection.title}」取消收藏「${t.title}」？可在编辑收藏夹的操作记录里撤销。",
-            confirmLabel = "取消收藏",
-            onConfirm = {
-                scope.launch {
-                    val del = favoriteIds.toList()
-                    when (val r = source.setFavorite(t, emptyList(), del)) {
-                        is OnlineResult.Success -> {
-                            // 记历史：每个被取消的收藏夹都记一条，撤销时逐个加回
-                            del.forEach { fid ->
-                                com.smartisan.music.online.FavoriteHistoryStore.add(
-                                    context,
-                                    com.smartisan.music.online.FavoriteHistoryStore.Record(
-                                        id = System.currentTimeMillis() + fid.hashCode().toLong(),
-                                        type = com.smartisan.music.online.FavoriteHistoryStore.TYPE_UNFAVORITE,
-                                        sourceId = source.sourceId, timeMs = System.currentTimeMillis(),
-                                        collectionId = fid,
-                                        collectionTitle = if (fid == collection.id) collection.title else "收藏夹",
-                                        trackId = t.id, trackTitle = t.title,
-                                        oldTitle = "", oldIntro = "", oldPrivacy = 1,
-                                        oldCollectionId = "", oldCollectionTitle = "",
-                                        undone = false,
-                                    ),
-                                )
-                            }
-                            onMessage("已取消收藏，可在操作记录里撤销")
-                            tracks = tracks.filterNot { it.id == t.id }
-                        }
-                        is OnlineResult.Error -> onMessage("取消收藏失败：${r.reason}")
-                    }
-                }
-            },
-            onDismiss = { confirmUnfavorite = null },
-        )
-    }
     // [V173·操作历史面板] 编辑收藏夹里点「操作记录」打开
     if (showHistory) {
         com.smartisan.music.online.ui.FavoriteHistorySheet(
@@ -489,26 +443,32 @@ private fun OnlineTrackInfoSheet(
         )
         Column(
             Modifier.fillMaxWidth()
+                // [V174·弹窗地基] 标准弹窗内容必须套 menu_dialog_background（灰底直角，与标题栏衔接）。
+                // 旧版漏套 → 白板透明叠在列表上、文字像错位重叠，用户说"弹窗没做完整"。
+                .cardTextureMonet(R.drawable.menu_dialog_background)
                 .padding(horizontal = dimensionResource(R.dimen.menu_dialog_horizontal_distance))
                 .padding(top = 10.dp, bottom = 18.dp),
         ) {
             @Composable
             fun row(label: String, value: String) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
                     BasicText(
                         label,
                         Modifier.width(72.dp),
                         style = TextStyle(
-                            color = androidx.compose.ui.res.colorResource(R.color.setting_item_summary_text_color),
+                            color = androidx.compose.ui.res.colorResource(R.color.playing_subtitle_text),
                             fontSize = 12.sp,
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = true),
                         ),
+                        maxLines = 1,
                     )
                     BasicText(
                         value,
                         Modifier.weight(1f),
                         style = TextStyle(
-                            color = androidx.compose.ui.res.colorResource(R.color.title_text_color),
+                            color = androidx.compose.ui.res.colorResource(R.color.add_nav_text_color),
                             fontSize = 13.sp,
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = true),
                         ),
                     )
                 }

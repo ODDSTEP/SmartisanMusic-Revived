@@ -198,7 +198,9 @@ internal fun LoginSheet(
         )
         Column(
             Modifier.fillMaxWidth()
-                .cardTextureMonet(R.drawable.revone_global_dialog_shape_background)
+                // [V176·圆角根治] 标题栏左右上角圆、下缘直角；内容用直角白卡衔接，
+                // 不再是四角圆角的 shape_background（会在左右上角冒圆角、与标题栏断层）。
+                .cardTextureMonet(R.drawable.revone_global_dialog_message_background)
                 .padding(horizontal = dimensionResource(R.dimen.menu_dialog_horizontal_distance))
                 .padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
