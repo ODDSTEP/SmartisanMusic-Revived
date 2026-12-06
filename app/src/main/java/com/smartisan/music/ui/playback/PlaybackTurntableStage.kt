@@ -262,7 +262,14 @@ internal fun PlaybackVisualStage(
 }
 
 private fun playbackVisualStageWidth(maxWidth: Dp, maxHeight: Dp): Dp {
-    val heightBoundWidth = maxHeight.value / PlaybackVisualStageHeightToWidthRatio
+    // [V185·16:9 矮屏布局] 唱盘整体有 offset(y = PlaybackVisualStageAnchorOffsetY) 下移，
+    // offset 只改绘制位置、不改测量高度。矮屏（如 16:9）上唱盘宽度由高度决定，
+    // 若不先从可用高度里扣掉这段 offset，唱盘底部会超出可用区域、压住底部控制区/进度条，
+    // 就是用户说的"16:9 设备上大播放页元素布局出乱子"。
+    // 计算宽度前预留 offset 高度：唱盘高度 + offset ≤ 可用高度，任何屏高都不溢出。
+    // 宽屏上宽度仍由 maxWidth 决定，此改动无影响（只有矮屏才缩短高度绑定宽度）。
+    val usableHeight = (maxHeight - PlaybackVisualStageAnchorOffsetY).coerceAtLeast(0.dp)
+    val heightBoundWidth = usableHeight.value / PlaybackVisualStageHeightToWidthRatio
     val width =
         minOf(maxWidth.value, heightBoundWidth).takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
     return width.dp
