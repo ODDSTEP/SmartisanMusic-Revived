@@ -40,10 +40,12 @@ class V179ContractTest {
     @Test
     fun `收藏夹可见范围读写映射正确`() {
         val src = read("java/com/smartisan/music/online/bilibili/BiliSource.kt")
-        // 读：B站列表返回 attr 位字段，bit1=私密；旧代码读不存在的 privacy 字段 → 永远公开
+        // 读：B站列表返回 attr 位字段。[V185 勘误] 私密位是 bit4(16) 不是 bit1 ——
+        // 权威文档「公开收藏夹」attr=6(0b110) 含 bit1，按 bit1 会把公开夹误判私密；
+        // 用户私密夹 attr=22(0b10110) 比 6 多出的正是 bit4。旧代码读不存在的 privacy 字段 → 永远公开。
         assertTrue(
-            "读：须按 attr 位1 判定私密",
-            src.contains("(f.optInt(\"attr\", 0) and 2) != 0"),
+            "读：须按 attr 位4(16) 判定私密",
+            src.contains("(f.optInt(\"attr\", 0) and 16) != 0"),
         )
         // 写：App 1=公开 而 B站 0=公开，必须反转
         assertTrue(
