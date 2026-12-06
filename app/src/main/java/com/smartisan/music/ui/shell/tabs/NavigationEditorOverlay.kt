@@ -357,9 +357,14 @@ internal fun NavigationEditorOverlay(
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .height(dimensionResource(R.dimen.smartisan_tabswitch_tabbar_height))
             ) {
-                draft.bottomDestinations.forEach { item(it, false) }
-                // [V179] 已固定的在线平台排在本地底栏项之后，同一套渲染与拖拽
+                // [V185·「更多」必须在最右] bottomDestinations = 本地固定项 + More，
+                // 旧顺序把 dockedTabs 追加在 More 之后 → 哔哩哔哩跑到「更多」右边、
+                // 用户拖不动也换不了（More 不可拖）。正确顺序：本地项 → 在线平台 → More 永远最后。
+                draft.bottomDestinations
+                    .filter { it != MusicDestination.More }
+                    .forEach { item(it, false) }
                 dockedTabs.forEach { onlineCell(it) }
+                item(MusicDestination.More, false)
             }
         }
         val source = dragging
