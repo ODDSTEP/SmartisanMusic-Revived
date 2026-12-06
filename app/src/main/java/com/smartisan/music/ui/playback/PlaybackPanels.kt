@@ -91,6 +91,12 @@ private val PlaybackLyricsSecondaryStyle: TextStyle
 private val PlaybackLyricsHorizontalPadding = 53.6.dp
 private val PlaybackLyricsLineSpacing = 4.dp
 private val PlaybackLyricsRowHeight = 24.dp
+/**
+ * [V185·长句换行] 歌词单行允许最多 2 行自动换行：原文超长可达 2 行（2×22dp），
+ * 不再用 maxLines=1 + Clip 把后半句硬切掉（双语字幕时更明显）。
+ * 行高估算同步放大，保证居中高亮与上下间距不会因换行而错位。
+ */
+private val PlaybackLyricsWrappedRowHeight = 44.dp
 private val PlaybackLyricsParagraphGap = 16.dp
 /**
  * [V178·双语字幕] 译文行的尺寸：比原文小一号（13sp），与原文同一个行块内紧贴（2dp），
@@ -386,8 +392,9 @@ private fun PlaybackLyricsLineText(
         Text(
             text = text,
             style = style,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
+            maxLines = 2,                              // [V185] 长句自动换行
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         // [V178·双语字幕] 译文紧贴原文，小一号、次要色，透明度跟随整行的远近衰减。
@@ -400,8 +407,9 @@ private fun PlaybackLyricsLineText(
                         fontWeight = FontWeight.Normal,
                         color = PlaybackLyricsSecondaryStyle.color.copy(alpha = style.color.alpha),
                     ),
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
+                maxLines = 2,                          // [V185] 译文同样允许换行
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
@@ -409,10 +417,14 @@ private fun PlaybackLyricsLineText(
 }
 
 private fun PlaybackLyricsLineRenderModel.rowHeight(): Dp {
+    // [V185] 估算行高时要考虑自动换行：超过约 16 个全角字符的句子按双行算，
+    // 否则长句换行后会把下面几句顶掉、居中高亮也会偏。
+    val longLine = text.length > 16
+    val primaryHeight = if (longLine) PlaybackLyricsWrappedRowHeight else PlaybackLyricsRowHeight
     return when {
         text.isBlank() -> PlaybackLyricsParagraphGap
-        translation != null -> PlaybackLyricsRowHeight + PlaybackLyricsTranslationRowHeight
-        else -> PlaybackLyricsRowHeight
+        translation != null -> primaryHeight + PlaybackLyricsTranslationRowHeight
+        else -> primaryHeight
     }
 }
 
