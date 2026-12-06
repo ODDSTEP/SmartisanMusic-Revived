@@ -372,11 +372,12 @@ class BiliSource(private val context: Context) : OnlineSource {
                         artworkUrl = f.optString("cover").takeIf { it.startsWith("http") },
                         trackCount = f.optInt("media_count"),
                         sourceId = sourceId,
-                        // [V179·可见范围取错根因] B站收藏夹列表返回的是 attr **位字段**，
-                        // 根本没有 privacy 字段：bit0=默认收藏夹、bit1=私密（0 公开 / 1 私有）。
-                        // 旧代码读 optInt("privacy", 1) 永远拿默认值 1 → 编辑弹窗永远勾「公开」，
-                        // 与当前收藏夹真实状态无关，用户看到的就是"默认勾选乱勾"。
-                        privacy = if ((f.optInt("attr", 0) and 2) != 0) 0 else 1,
+                        // [V185·可见范围位勘误] B站收藏夹 attr 是位字段，但**私密位是 bit4（16）不是 bit1**。
+                        // 实证：官方文档示例"公开收藏夹" attr=6（0b110，含 bit1）；用户实测设私密后
+                        // 返回 attr=22（0b10110 = 6 + 16，多出 bit4）。若按 bit1 判断，attr=6 的公开夹
+                        // 会被误判成私密 → 用户看到"从一开始识别就是错的"。
+                        // 规则：attr 含 bit4(16) = 私密，否则公开。默认收藏夹 attr=0 也是公开。
+                        privacy = if ((f.optInt("attr", 0) and 16) != 0) 0 else 1,
                     )
                 }
             }
@@ -855,6 +856,49 @@ class BiliSource(private val context: Context) : OnlineSource {
     }
 
     /**
+     * [V185] 收藏夹真实详情：GET /x/v3/fav/folder/info?media_id=xxx。
+     * 列表接口 created/list-all 不返回 intro，编辑弹窗必须用这里拿到的权威 intro/privacy，
+     * 否则用户改简介保存后会把原来的简介清空（写回空串）。
+     * attr 私密位 = bit4(16)（与列表解析同一口径）。
+     */
+    override suspend fun collectionInfo(collectionId: String): OnlineResult<OnlineCollection> =
+        withContext(Dispatchers.IO) {
+            val resp = when (val r = OnlineHttpClient.get(
+                "$API/x/v3/fav/folder/info?media_id=$collectionId",
+                referer = REFERER, headers = listOf("Cookie: ${cookieHeader()}"),
+            )) {
+                is OnlineResult.Success -> r.data
+                is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
+            }
+            val data = when (val p = parseBiliBody(resp.body)) {
+                is OnlineResult.Success -> p.data
+                is OnlineResult.Error -> return@withContext OnlineResult.Error(p.reason)
+            }
+            // [V185·日志增强] 打出权威详情的原始 attr（十进制+二进制）与 intro，
+            // 用于定位「改公开/私密保存不生效」：attr bit4(16)=1 私密、=0 公开。
+            // 编辑保存后会再调一次本方法，日志里就能看到「提交前 attr → 提交后 attr」是否真的翻转。
+            val rawAttr = data.optInt("attr", 0)
+            AppLog.i(
+                TAG,
+                "收藏夹详情 media_id=$collectionId rawAttr=$rawAttr bin=${rawAttr.toString(2)} " +
+                    "bit4=${if ((rawAttr and 16) != 0) 1 else 0} " +
+                    "title=${data.optString("title")} intro=${data.optString("intro")} " +
+                    "type=${data.optInt("type", -1)} media_count=${data.optInt("media_count", -1)}",
+            )
+            OnlineResult.Success(
+                OnlineCollection(
+                    id = collectionId,
+                    title = data.optString("title"),
+                    description = data.optString("intro"),
+                    artworkUrl = data.optString("cover").takeIf { it.startsWith("http") },
+                    trackCount = data.optInt("media_count"),
+                    sourceId = sourceId,
+                    privacy = if ((rawAttr and 16) != 0) 0 else 1,
+                ),
+            )
+        }
+
+    /**
      * 编辑收藏夹：POST /x/v3/fav/folder/edit {title, intro, privacy, cover, csrf, media_id}。
      *
      * [V179·可见范围写反] 两套语义必须在边界反转：
@@ -888,9 +932,38 @@ class BiliSource(private val context: Context) : OnlineSource {
         )
         // 关键：编辑标题/简介/可见范围一律不带 cover —— 带空 cover 会命中 B站封面审核分支，
         // 导致本次修改被吞（code=0 但简介/可见范围不变）。不传 cover 则保留原封面。
+        // [V185·日志增强] 一次打全：App内部取值(1公开/0私密) → B站映射值(0公开/1私密) →
+        // csrf 是否非空 → 完整表单字段 → 返回码。用户复测一次即可对上整条链路。
+        AppLog.i(
+            TAG,
+            "编辑收藏夹 提交 media_id=$collectionId " +
+                "appPrivacy=$privacy(1公开0私密) biliPrivacy=${fields["privacy"]}(0公开1私密) " +
+                "csrf=${if (csrf.isNotEmpty()) "有(${csrf.length}位)" else "空"} " +
+                "title=${fields["title"]} intro=${fields["intro"]} " +
+                "带cover=${fields.containsKey("cover")} fields=$fields",
+        )
         val r = postForm("/x/v3/fav/folder/edit", fields)
-        AppLog.i(TAG, "编辑收藏夹 media_id=$collectionId privacy=${fields["privacy"]} intro=${intro.trim()} result=$r")
-        if (r is OnlineResult.Error) OnlineResult.Error(r.reason) else OnlineResult.Success(Unit)
+        AppLog.i(TAG, "编辑收藏夹 返回 media_id=$collectionId result=$r")
+        if (r is OnlineResult.Error) {
+            OnlineResult.Error(r.reason)
+        } else {
+            // [V185·保存不生效定位] 用户实测：发 privacy=0（公开）、B站 code=0、mtime 递增，
+            // 但 attr 恒为 22（私密）→ B站静默拒改可见范围。沙箱无真机 Cookie 无法写操作复现，
+            // 故保存后回读一次权威详情，把「请求值 vs 实际 attr」打进日志，下次真机即可判定
+            // 是参数/类型限制（如 type=11 特殊夹）还是我方参数问题。回读失败不阻塞保存。
+            when (val check = collectionInfo(collectionId)) {
+                is OnlineResult.Success -> AppLog.i(
+                    TAG,
+                    "编辑收藏夹 回读 media_id=$collectionId 请求privacy=${fields["privacy"]} " +
+                        "实际privacy=${check.data.privacy} 实际intro=${check.data.description}",
+                )
+                is OnlineResult.Error -> AppLog.i(
+                    TAG,
+                    "编辑收藏夹 回读失败 media_id=$collectionId reason=${check.reason}",
+                )
+            }
+            OnlineResult.Success(Unit)
+        }
     }
 
     /** 收藏夹列表排序偏好：POST /x/v3/fav/folder/sort {sort, csrf}（PiliPlus sortFavFolder）。 */
