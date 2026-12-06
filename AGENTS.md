@@ -230,10 +230,13 @@
 - **长歌词/双语字幕自动换行**：歌词行 `maxLines=2` + `TextOverflow.Ellipsis`，行高估算常量 `PlaybackLyricsWrappedRowHeight=44.dp`，`text.length>16` 按双行算。禁止回到 `maxLines=1+Clip`（会把长句后半硬切）。
 - **导航编辑「更多」固定最右**：底栏行顺序 = `draft.bottomDestinations.filter{it != More}` → `dockedTabs` → `item(More)` 最后。旧代码把在线平台追加在 More 之后 → 哔哩哔哩跑到 More 右边、用户拖不动（More 不可拖）。
 - **16:9 矮屏大播放页**：唱盘宽度 `playbackVisualStageWidth(maxWidth,maxHeight)` 计算前必须从可用高度扣除 `PlaybackVisualStageAnchorOffsetY`（唱盘 offset 只改绘制不改测量），否则矮屏上唱盘底部溢出、压住进度条和底部按钮。宽屏上宽度由 maxWidth 决定，此改动无影响。
-- **B站收藏夹可见范围（V179→V181→V185 连改三轮仍错，铁律：停止盲改，等真机日志）**：
-  - 权威实证：`folder/edit` 响应示例「公开收藏夹」attr=6(0b110, bit4=0)、用户夹 attr=22(0b10110, bit4=1) 且匿名查不到=私密 → **私密位 = bit4(16)**，列表与 `collectionInfo` 都用 `attr and 16`，方向正确；文档「位1=私有」是过时说法（公开夹 attr=6 含 bit1，按 bit1 会误判）。
-  - 写入映射：App `privacy` **1=公开/0=私密**（对应 UI 勾选），发 B站 **0=公开/1=私密**，即 `if(privacy==1) "0" else "1"`。folder/edit 不传空 cover。
-  - **未解之谜（待真机日志）**：用户实测发 privacy=0(公开)、B站 code=0、mtime 递增，但 attr 恒 22 不翻转。沙箱无登录 Cookie 无法写操作复现。V185 只做日志增强：`collectionInfo` 打 rawAttr 十进制+二进制+bit4+type+media_count；`updateCollection` 打 appPrivacy→biliPrivacy→csrf→完整 fields→返回；保存后回读一次打「请求值 vs 实际值」。**拿到用户复测日志前禁止再改读写逻辑**。
+- **B站收藏夹可见范围（V179→V181→V185 连改三轮全错，V186 用户给登录 Cookie 后真机控制变量实验才根治）**：
+  - **真因与终局结论**：私密位 = **attr bit0（值1）**，不是 bit4、不是 bit1。带登录 Cookie 对 `folder/edit` 做控制变量（同一夹反复改、可重复可逆）：
+    - `privacy=1`（私密）→ attr bit0 置1（22→23）；`privacy=0`（公开）→ bit0 清0（23→22）。
+    - **bit4 在公开/私密两态恒为1**（22、23 都是 bit4=1），根本不区分可见范围 —— V185 用 bit4 判断是错上加错。
+    - 结合官方文档 `privacy 0=公开/1=私密`：**bit0=1→私密(App 0)，bit0=0→公开(App 1)**。默认夹 attr=1(bit0=1)=私密，与默认夹不公开到空间一致。
+  - 代码：列表解析与 `collectionInfo` 都用 `if ((attr and 1) != 0) 0 else 1`；日志打 bit0 不打 bit4。写入映射不变：App `privacy` **1=公开/0=私密**，发 B站 **0=公开/1=私密**，`if(privacy==1) "0" else "1"`，不传空 cover。
+  - **教训**：V185 我拿 AI 自造的"attr=6 公开"当实证、用匿名查不到硬套"attr=22 私密"，全是推断不是直证。正确做法=**用户给真 Cookie 后做写操作控制变量**（改一个变量看结果翻不翻）。以后遇到"接口不改状态"类问题，先争取真凭证做控制变量，别在文档字面上反复猜。
   - 另修：`CollectionEditSheet` 异步 `collectionInfo` 回填曾无条件覆盖用户已填内容 → 加 `userEdited` 闸门，用户一动手就不回填。
 
 ## 项目锚点（改动前先对齐，防止重蹈覆辙）
