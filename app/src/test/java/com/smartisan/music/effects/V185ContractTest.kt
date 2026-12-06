@@ -18,16 +18,20 @@ class V185ContractTest {
     private fun read(path: String) = File("src/main/$path").readText()
 
     @Test
-    fun `收藏夹列表与详情按bit4判定可见范围`() {
+    fun `收藏夹列表与详情按bit0判定可见范围`() {
+        // [V186 真机实证] 带登录 Cookie 对 folder/edit 做控制变量：
+        //   privacy=1(私密)→attr bit0 置1(22→23)；privacy=0(公开)→bit0 清0(23→22)，可重复可逆。
+        //   两态 bit4 恒为1 —— V185 用 bit4 判断是错的，私密位其实是 bit0(1)。
         val src = read("java/com/smartisan/music/online/bilibili/BiliSource.kt")
-        // 列表解析与 collectionInfo 详情两处都必须是 bit4(16)，且 0=私密/1=公开
         // 列表处直接用 optInt("attr",0)，详情处提取成 rawAttr 变量，两种形态都算
-        val inlineHits = Regex("""optInt\("attr", 0\) and 16\) != 0\) 0 else 1""").findAll(src).count()
-        val varHits = Regex("""rawAttr and 16\) != 0\) 0 else 1""").findAll(src).count()
-        assertTrue("列表+详情共两处须按 attr and 16 判定（inline=$inlineHits var=$varHits）",
+        val inlineHits = Regex("""optInt\("attr", 0\) and 1\) != 0\) 0 else 1""").findAll(src).count()
+        val varHits = Regex("""rawAttr and 1\) != 0\) 0 else 1""").findAll(src).count()
+        assertTrue("列表+详情共两处须按 attr and 1(bit0) 判定（inline=$inlineHits var=$varHits）",
             inlineHits + varHits >= 2)
-        assertFalse("不得再用 bit1(2) 误判（公开夹 attr=6 含 bit1 会被误判私密）",
-            src.contains("optInt(\"attr\", 0) and 2)"))
+        assertFalse("不得再用 bit4(16) 误判（bit4 两态恒为1，根本不区分公开私密）",
+            src.contains("attr\", 0) and 16)"))
+        assertFalse("日志里的位标记也须从 bit4 改成 bit0",
+            src.contains("bit4=\${if ((rawAttr and 16)"))
     }
 
     @Test
