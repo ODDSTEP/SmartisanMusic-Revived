@@ -95,118 +95,12 @@ internal fun NavigationEditorOverlay(
             // [V167·在线平台项对齐] 用与主底栏/本地项同款的「图标+名称」tab 取代旧的 FilterChip
             // 单独栏；点击=放入/移出底栏，长按拖拽=与其它在线平台项互换位置（顺序即底栏顺序）。
             // 与「风格/我喜欢的音乐/文件夹」视觉完全同构，不再自造chip框、不再只能勾选不能调位。
-            if (availableOnlineDocks.isNotEmpty()) {
-                Column(
-                    // [V171·对齐] 去掉水平 padding：旧版 12dp 让在线行整体内缩，
-                    // 与下方「更多」区 5 等分的列位置对不上。提示文字自己带 12dp 即可。
-                    Modifier.fillMaxWidth()
-                        .background(colorResource(R.color.tab_bar_top_background))
-                        .padding(vertical = 10.dp),
-                ) {
-                    BasicText(
-                        stringResource(R.string.navigation_editor_online_hint),
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        style = androidx.compose.ui.text.TextStyle(
-                            color = colorResource(R.color.setting_item_summary_text_color),
-                            fontSize = 12.sp,
-                        ),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    // 已固定的平台按 draftDockedSourceIds 顺序渲染（顺序即底栏顺序），可拖拽重排。
-                    val dockedTabs = draftDockedSourceIds.mapNotNull { id ->
-                        availableOnlineDocks.firstOrNull { it.sourceId == id }
-                    }
-                    val undockedDocks =
-                        availableOnlineDocks.filter { it.sourceId !in draftDockedSourceIds }
-                    // [V178·逐列对齐] 旧版按固定 5 等分补位，但下方「更多」区是按 overflow 项数平分
-                    // （3 项=3 等分），两边列宽不同 → 哔哩哔哩对不上「我喜欢的歌曲」。
-                    // 现在在线平台行的列数直接取下方 overflow 的项数，保证第 N 个平台与第 N 个本地项同列。
-                    val onlineColumns = draft.overflowDestinations.size.coerceAtLeast(1)
-                    val allDocks = dockedTabs + undockedDocks
-                    Column(Modifier.fillMaxWidth()) {
-                        allDocks.chunked(onlineColumns).forEach { rowDocks ->
-                            Row(Modifier.fillMaxWidth()) {
-                                rowDocks.forEach { dock ->
-                                    val docked = dock.sourceId in draftDockedSourceIds
-                                    Box(
-                                        Modifier.weight(1f)
-                                            .height(64.dp)
-                                            .onGloballyPositioned { dockBounds[dock.sourceId] = it.boundsInRoot() }
-                                            .graphicsLayer { alpha = if (dockDraggingId == dock.sourceId) 0.35f else 1f }
-                                            .pointerInput(dock.sourceId) {
-                                                detectDragGesturesAfterLongPress(
-                                                    onDragStart = { dockDraggingId = dock.sourceId },
-                                                    onDrag = { change, _ ->
-                                                        change.consume()
-                                                        dockPointer = (dockBounds[dock.sourceId]?.topLeft ?: Offset.Zero) + change.position
-                                                    },
-                                                    onDragEnd = {
-                                                        // 落点判定：拖到「未固定项」= 移出底栏；拖到「已固定项」= 加入/换位。
-                                                        dockBounds.entries
-                                                            .firstOrNull { it.key != dock.sourceId && it.value.contains(dockPointer) }
-                                                            ?.key
-                                                            ?.let { targetId ->
-                                                                val targetDocked = targetId in draftDockedSourceIds
-                                                                when {
-                                                                    docked && !targetDocked ->
-                                                                        onDockToggle(dock.sourceId, false) // 拖出底栏
-                                                                    docked && targetDocked -> {
-                                                                        val reordered = draftDockedSourceIds.toMutableList()
-                                                                        val a = reordered.indexOf(dock.sourceId)
-                                                                        val b = reordered.indexOf(targetId)
-                                                                        if (a >= 0 && b >= 0) {
-                                                                            reordered[a] = targetId
-                                                                            reordered[b] = dock.sourceId
-                                                                            onDockReorder(reordered.toList())
-                                                                        }
-                                                                    }
-                                                                    !docked && targetDocked -> {
-                                                                        onDockToggle(dock.sourceId, true)
-                                                                        val current = draftDockedSourceIds.toMutableList()
-                                                                        if (targetId in current && dock.sourceId in current) {
-                                                                            val from = current.indexOf(dock.sourceId)
-                                                                            val to = current.indexOf(targetId)
-                                                                            current.removeAt(from)
-                                                                            current.add(to.coerceAtMost(current.size), dock.sourceId)
-                                                                            onDockReorder(current.toList())
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        dockDraggingId = null
-                                                    },
-                                                    onDragCancel = { dockDraggingId = null },
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        // [V178] 撑满整格（与下方本地项一致），不再固定 64dp 宽，
-                                        // 否则格内左对齐会让图标偏离列中心。
-                                        SmartisanBottomTabItem(
-                                            destination = MusicDestination.More,
-                                            selected = docked,
-                                            onClick = { onDockToggle(dock.sourceId, !docked) },
-                                            modifier = Modifier.fillMaxWidth().height(64.dp),
-                                            overrideLabel = dock.label,
-                                            overrideIconRes = dock.iconRes,
-                                            whiteOnPress = true,
-                                        )
-                                    }
-                                }
-                                // 补空位到与下方相同的列数
-                                repeat((onlineColumns - rowDocks.size).coerceAtLeast(0)) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(
-                    Modifier.fillMaxWidth()
-                        .height(dimensionResource(R.dimen.nav_divider_height))
-                        .background(colorResource(R.color.nav_list_line))
-                )
-            }
+            // [V179·在线平台并入原生网格] 用户要求：在线平台不再单独占一块带提示文字的白色区域，
+            // 直接排在「我喜欢的歌曲 / 艺术家 / 文件夹」这些本地项**之后**，同列同尺寸；
+            // 点击无作用，只能长按拖动（拖到底栏=固定、从底栏拖出=取消、同区=换位），与本地项一致。
+            val dockedTabs =
+                draftDockedSourceIds.mapNotNull { id -> availableOnlineDocks.firstOrNull { it.sourceId == id } }
+            val undockedTabs = availableOnlineDocks.filter { it.sourceId !in draftDockedSourceIds }
             @Composable
             fun RowScope.item(destination: MusicDestination, overflow: Boolean) {
                 val index = draft.orderedDestinations.indexOf(destination)
@@ -335,21 +229,107 @@ internal fun NavigationEditorOverlay(
                     inOverflow = overflow,
                 )
             }
+
+            /**
+             * [V179] 在线平台格子：与本地项完全同构 —— 同列宽、同图标尺寸、**点击无作用**、
+             * 只能长按拖动：拖到下方底栏区=固定、拖回上方区=取消、同区内=换位。
+             */
+            @Composable
+            fun RowScope.onlineCell(dock: OnlineDockTab) {
+                val docked = dock.sourceId in draftDockedSourceIds
+                Box(
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .onGloballyPositioned { dockBounds[dock.sourceId] = it.boundsInRoot() }
+                        .graphicsLayer { alpha = if (dockDraggingId == dock.sourceId) 0.35f else 1f }
+                        .pointerInput(dock.sourceId) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { dockDraggingId = dock.sourceId },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    dockPointer =
+                                        (dockBounds[dock.sourceId]?.topLeft ?: Offset.Zero) + change.position
+                                },
+                                onDragEnd = {
+                                    val inOverflow = overflowBounds?.contains(dockPointer) == true
+                                    val inBottom = bottomBounds?.contains(dockPointer) == true
+                                    when {
+                                        docked && inOverflow -> onDockToggle(dock.sourceId, false)
+                                        !docked && inBottom -> onDockToggle(dock.sourceId, true)
+                                        else -> {
+                                            // 同区换位：落在另一个在线项上才换，避免误触本地项
+                                            dockBounds.entries
+                                                .firstOrNull { it.key != dock.sourceId && it.value.contains(dockPointer) }
+                                                ?.key
+                                                ?.let { targetId ->
+                                                    if ((targetId in draftDockedSourceIds) == docked) {
+                                                        val reordered = draftDockedSourceIds.toMutableList()
+                                                        val a = reordered.indexOf(dock.sourceId)
+                                                        val b = reordered.indexOf(targetId)
+                                                        if (a >= 0 && b >= 0) {
+                                                            reordered[a] = targetId
+                                                            reordered[b] = dock.sourceId
+                                                            onDockReorder(reordered.toList())
+                                                        }
+                                                    }
+                                                }
+                                        }
+                                    }
+                                    dockDraggingId = null
+                                },
+                                onDragCancel = { dockDraggingId = null },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SmartisanBottomTabItem(
+                        destination = MusicDestination.More, // 占位：图标/短名由 override 提供
+                        selected = false,
+                        onClick = {}, // [V179] 点击无作用，只能长按拖动
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        overrideLabel = dock.label,
+                        overrideIconRes = dock.iconRes,
+                        whiteOnPress = true,
+                    )
+                }
+            }
+
+            /** 上方网格槽位：本地项或在线平台，视觉与交互完全一致。 */
+            @Composable
+            fun RowScope.gridCell(cell: NavigationEditorCell) {
+                when (cell) {
+                    is NavigationEditorCell.Native -> item(cell.destination, true)
+                    is NavigationEditorCell.Online -> onlineCell(cell.dock)
+                }
+            }
+
             Box(
                 Modifier.fillMaxWidth()
-                    .height(dimensionResource(R.dimen.navigation_editor_overflow_height))
+                    .heightIn(min = dimensionResource(R.dimen.navigation_editor_overflow_height))
                     .background(colorResource(R.color.tab_bar_top_background))
             ) {
-                Row(
-                    Modifier.fillMaxSize()
+                // [V179·混合网格] 本地 overflow 项在前，在线平台紧跟其后，每行 5 个、自然换行。
+                val gridCells: List<NavigationEditorCell> =
+                    draft.overflowDestinations.map { NavigationEditorCell.Native(it) } +
+                        undockedTabs.map { NavigationEditorCell.Online(it) }
+                val gridRows = gridCells.chunked(5).ifEmpty { listOf(emptyList()) }
+                Column(
+                    Modifier.fillMaxWidth()
                         .onGloballyPositioned { overflowBounds = it.boundsInRoot() }
                         .windowInsetsPadding(
                             WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
                         )
                 ) {
-                    draft.overflowDestinations.forEach { item(it, true) }
-                    repeat((5 - draft.overflowDestinations.size).coerceAtLeast(0)) {
-                        Spacer(Modifier.weight(1f))
+                    gridRows.forEach { rowCells ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .height(dimensionResource(R.dimen.navigation_editor_overflow_height))
+                        ) {
+                            rowCells.forEach { gridCell(it) }
+                            repeat((5 - rowCells.size).coerceAtLeast(0)) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
                 Image(
@@ -374,6 +354,8 @@ internal fun NavigationEditorOverlay(
                     .height(dimensionResource(R.dimen.smartisan_tabswitch_tabbar_height))
             ) {
                 draft.bottomDestinations.forEach { item(it, false) }
+                // [V179] 已固定的在线平台排在本地底栏项之后，同一套渲染与拖拽
+                dockedTabs.forEach { onlineCell(it) }
             }
         }
         val source = dragging
@@ -407,3 +389,11 @@ internal fun NavigationEditorOverlay(
             )
     }
 }
+
+
+/** [V179] 导航编辑器上方网格里的两种槽位：本地目的地 / 在线音乐平台。 */
+private sealed interface NavigationEditorCell {
+    data class Native(val destination: MusicDestination) : NavigationEditorCell
+    data class Online(val dock: OnlineDockTab) : NavigationEditorCell
+}
+

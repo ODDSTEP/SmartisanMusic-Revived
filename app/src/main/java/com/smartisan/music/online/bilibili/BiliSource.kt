@@ -372,7 +372,11 @@ class BiliSource(private val context: Context) : OnlineSource {
                         artworkUrl = f.optString("cover").takeIf { it.startsWith("http") },
                         trackCount = f.optInt("media_count"),
                         sourceId = sourceId,
-                        privacy = f.optInt("privacy", 1), // [V173] 撤销编辑收藏夹需恢复原可见范围
+                        // [V179·可见范围取错根因] B站收藏夹列表返回的是 attr **位字段**，
+                        // 根本没有 privacy 字段：bit0=默认收藏夹、bit1=私密（0 公开 / 1 私有）。
+                        // 旧代码读 optInt("privacy", 1) 永远拿默认值 1 → 编辑弹窗永远勾「公开」，
+                        // 与当前收藏夹真实状态无关，用户看到的就是"默认勾选乱勾"。
+                        privacy = if ((f.optInt("attr", 0) and 2) != 0) 0 else 1,
                     )
                 }
             }
@@ -852,7 +856,12 @@ class BiliSource(private val context: Context) : OnlineSource {
 
     /**
      * 编辑收藏夹：POST /x/v3/fav/folder/edit {title, intro, privacy, cover, csrf, media_id}。
-     * privacy: 1=公开, 0=私密。cover 留空则保留原封面（PiliPlus 允许空）。
+     *
+     * [V179·可见范围写反] 两套语义必须在边界反转：
+     *  - App 内部 [OnlineCollection.privacy]：**1=公开、0=私密**（与「可见范围」两个勾选一一对应）；
+     *  - B站接口 privacy：**0=公开、1=私密**（bilibili-API-collect「修改收藏夹」原文："0：公开 1：私密"）。
+     * 旧代码把 App 的取值原样透传给 B站 → 选「公开」实际存成私密、选「私密」存成公开，
+     * 用户看到的就是"可见范围显示/保存不准"。cover 留空则保留原封面（PiliPlus 允许空）。
      */
     override suspend fun updateCollection(
         collectionId: String,
@@ -871,7 +880,7 @@ class BiliSource(private val context: Context) : OnlineSource {
             mapOf(
                 "title" to safeTitle,
                 "intro" to intro.trim(),
-                "privacy" to (if (privacy == 0) "0" else "1"),
+                "privacy" to (if (privacy == 1) "0" else "1"), // App 1=公开 → B站 0=公开
                 "cover" to "",
                 "csrf" to csrf,
                 "media_id" to collectionId,

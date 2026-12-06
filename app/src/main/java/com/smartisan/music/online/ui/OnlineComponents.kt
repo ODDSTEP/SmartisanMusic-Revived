@@ -75,6 +75,16 @@ internal fun OnlineSectionHeader(title: String) {
     com.smartisan.music.ui.components.SectionLetterHeader(title)
 }
 
+/**
+ * [V179] 收藏夹副标题：「N 首 · 公开/私密」。
+ * 用户要求：在原来的「多少首歌」后面加「·」再接可见范围；没有歌数时只显示可见范围。
+ */
+internal fun collectionSubtitle(collection: com.smartisan.music.online.OnlineCollection): String {
+    val count = if (collection.trackCount > 0) "${collection.trackCount} 首" else ""
+    val privacy = if (collection.privacy == 0) "私密" else "公开"
+    return if (count.isEmpty()) privacy else "$count · $privacy"
+}
+
 /** 通用行：图标 + 标题 + 右侧主题色状态小字 + 箭头，按下态用 smartisanClick。 */
 @Composable
 internal fun OnlineRow(

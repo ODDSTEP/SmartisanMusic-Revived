@@ -107,9 +107,8 @@ internal fun OnlinePlatformPage(
                     Modifier.fillMaxWidth().weight(1f),
                 ) {
                     // [V171] 用户要求：最近收藏/最多播放/最近投稿三个按钮整行去掉（收藏夹不需要排序栏）。
-                    itemsIndexed(collections, key = { _, c -> c.id }) { index, col ->
+                    itemsIndexed(collections, key = { _, c -> c.id }) { _, col ->
                         CollectionRow(
-                            index = index + 1,
                             collection = col,
                             editable = Capability.COLLECTION_EDIT in source.capabilities,
                             onClick = { activeCollection = col },
@@ -137,7 +136,6 @@ internal fun OnlinePlatformPage(
 
 @Composable
 private fun CollectionRow(
-    index: Int,
     collection: OnlineCollection,
     editable: Boolean,
     onClick: () -> Unit,
@@ -154,11 +152,6 @@ private fun CollectionRow(
             .padding(horizontal = dimensionResource(R.dimen.listview_items_margin_left)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(
-            "$index.",
-            style = TextStyle(color = colorResource(R.color.setting_item_summary_text_color), fontSize = 13.sp),
-            modifier = Modifier.padding(end = 10.dp),
-        )
         Column(Modifier.fillMaxWidth().weight(1f)) {
             BasicText(
                 collection.title,
@@ -172,12 +165,11 @@ private fun CollectionRow(
                 softWrap = false,
                 overflow = TextOverflow.Clip,
             )
-            if (collection.trackCount > 0) {
-                BasicText(
-                    "${collection.trackCount} 首",
-                    style = TextStyle(color = colorResource(R.color.setting_item_summary_text_color), fontSize = 12.sp),
-                )
-            }
+            // [V179] 副标题固定为「N 首 · 公开/私密」，不再只在有歌数时才显示
+            BasicText(
+                collectionSubtitle(collection),
+                style = TextStyle(color = colorResource(R.color.setting_item_summary_text_color), fontSize = 12.sp),
+            )
         }
         if (editable) {
             Box(

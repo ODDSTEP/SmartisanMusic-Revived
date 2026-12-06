@@ -120,7 +120,7 @@ internal fun PlatformDetailPage(
                 itemsIndexed(collections) { _, col ->
                     OnlineTextRow(
                         title = col.title,
-                        subtitle = if (col.trackCount > 0) "${col.trackCount} 首" else null,
+                        subtitle = collectionSubtitle(col),
                         onClick = { onOpenCollection(col) },
                     )
                 }

@@ -1589,9 +1589,10 @@ fun PlaybackScreen(
                             val global = com.smartisan.music.data.settings.DownloadQualityStore.globalFlow(context).firstOrNull()
                                 ?: com.smartisan.music.data.settings.DownloadQualityStore.HIGHEST
                             val per = com.smartisan.music.data.settings.DownloadQualityStore.platformFlow(context, track.sourceId).firstOrNull()
+                            // [V180] 进度看通知栏；重复点击会被管理器拦下（正在下载 / 已下载过）
                             when (val r = com.smartisan.music.online.OnlineDownloadManager.download(context, track, source, per ?: global)) {
-                                is com.smartisan.music.online.OnlineResult.Success -> context.toastText("已下载：${r.data}")
-                                is com.smartisan.music.online.OnlineResult.Error -> context.toastText("下载失败：${r.reason}")
+                                is com.smartisan.music.online.OnlineResult.Success -> context.toastText("已下载到 Music/锤子音乐下载：${r.data}")
+                                is com.smartisan.music.online.OnlineResult.Error -> context.toastText(r.reason)
                             }
                         }
                     }

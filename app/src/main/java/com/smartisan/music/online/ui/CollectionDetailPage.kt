@@ -244,11 +244,12 @@ internal fun CollectionDetailPage(
                         val perPlatform = com.smartisan.music.data.settings.DownloadQualityStore
                             .platformFlow(context, source.sourceId).firstOrNull()
                         val q = perPlatform ?: quality
+                        // [V180] 进度看通知栏；这里只报开始/结果，重复点击会被管理器拦下
                         when (val r = com.smartisan.music.online.OnlineDownloadManager.download(
                             context, t, source, q,
-                        ) { pct -> /* 进度可后续接通知 */ }) {
-                            is OnlineResult.Success -> onMessage("已下载：${r.data}")
-                            is OnlineResult.Error -> onMessage("下载失败：${r.reason}")
+                        )) {
+                            is OnlineResult.Success -> onMessage("已下载到 Music/锤子音乐下载：${r.data}")
+                            is OnlineResult.Error -> onMessage(r.reason)
                         }
                     }
                 },

@@ -79,7 +79,12 @@ internal fun rememberMediaStoreDeleteCoordinator(
         ) { result ->
             val request = pendingRequest ?: return@rememberLauncherForActivityResult
             when {
-                result.resultCode != Activity.RESULT_OK -> finishPendingRequest(request)
+                // [V180·误报删除失败] 用户在系统删除确认框里点了取消，是主动放弃、不是失败。
+                // 旧实现走 finishPendingRequest → 全部标 notDeleted → UI 弹「删除失败」，用户莫名其妙。
+                result.resultCode != Activity.RESULT_OK -> {
+                    pendingRequest = null
+                    confirmationMode = null
+                }
                 confirmationMode == DeleteConfirmationMode.SystemDeletesBatch -> {
                     pendingRequest = null
                     confirmationMode = null
@@ -244,10 +249,9 @@ private object Api30 {
                     )
                 },
                 onFailure = {
-                    DeleteStep.Completed(
-                        deletedIds = emptySet(),
-                        failedIds = items.mapTo(linkedSetOf(), MediaStoreDeleteItem::mediaId),
-                    )
+                    // [V180·失效 uri 整批失败] createDeleteRequest 只要有一条 uri 失效就整体抛错，
+                    // 旧实现把整批都标成「删除失败」。降级为逐个删除：能删的删掉，真删不了才算失败。
+                    context.deleteDirectly(items)
                 },
             )
     }

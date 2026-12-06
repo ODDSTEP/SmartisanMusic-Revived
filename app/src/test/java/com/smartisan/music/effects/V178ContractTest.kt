@@ -45,17 +45,23 @@ class V178ContractTest {
     @Test
     fun `导航编辑在线平台行按下方列数对齐`() {
         val src = read("java/com/smartisan/music/ui/shell/tabs/NavigationEditorOverlay.kt")
+        // [V179] 用户改为：在线平台不再单独一栏，直接混进本地项的网格（本地在前、在线在后），
+        // 点击无作用、只能长按拖动。断言随之改为锁定这套结构。
         assertTrue(
-            "在线行须以「更多」区实际项数为列数",
-            src.contains("draft.overflowDestinations.size"),
+            "在线平台须与本地项同属一个混合网格",
+            src.contains("NavigationEditorCell.Online") && src.contains("NavigationEditorCell.Native"),
+        )
+        assertTrue(
+            "在线平台须按 5 列网格排列（与本地项同列宽）",
+            src.contains("chunked(5)"),
+        )
+        assertTrue(
+            "在线平台点击须无作用",
+            src.contains("onClick = {}"),
         )
         assertFalse(
-            "不得再用固定 5 等分补位（与下方 3 等分对不上）",
-            src.contains("5 - dockedTabs.size"),
-        )
-        assertTrue(
-            "在线项须撑满整格，不能固定 64dp 宽",
-            src.contains("modifier = Modifier.fillMaxWidth().height(64.dp)"),
+            "不得再保留在线平台的独立提示区",
+            src.contains("navigation_editor_online_hint"),
         )
     }
 
@@ -75,5 +81,16 @@ class V178ContractTest {
             Regex("[Ll]").containsMatchIn(path),
         )
         assertTrue("须由大量三次贝塞尔构成", path.count { it == 'C' } >= 20)
+        // [V179] 尺寸：旧版图案只占 viewBox 的 59%×65%，底栏里比本地图标小一圈。
+        // 现在坐标整体等比放大（形状不变），要求占位接近本地图标（宽≥78%、高≥85%）。
+        val nums = Regex("-?\\d*\\.?\\d+").findAll(path).map { it.value.toFloat() }.toList()
+        val xs = nums.filterIndexed { i, _ -> i % 2 == 0 }
+        val ys = nums.filterIndexed { i, _ -> i % 2 == 1 }
+        val widthPct = (xs.max() - xs.min()) / 40f * 100f
+        val heightPct = (ys.max() - ys.min()) / 40f * 100f
+        assertTrue(
+            "图标须占满 viewBox（实测 宽=%.1f%% 高=%.1f%%）".format(widthPct, heightPct),
+            widthPct >= 78f && heightPct >= 85f,
+        )
     }
 }
