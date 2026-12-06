@@ -372,12 +372,14 @@ class BiliSource(private val context: Context) : OnlineSource {
                         artworkUrl = f.optString("cover").takeIf { it.startsWith("http") },
                         trackCount = f.optInt("media_count"),
                         sourceId = sourceId,
-                        // [V185·可见范围位勘误] B站收藏夹 attr 是位字段，但**私密位是 bit4（16）不是 bit1**。
-                        // 实证：官方文档示例"公开收藏夹" attr=6（0b110，含 bit1）；用户实测设私密后
-                        // 返回 attr=22（0b10110 = 6 + 16，多出 bit4）。若按 bit1 判断，attr=6 的公开夹
-                        // 会被误判成私密 → 用户看到"从一开始识别就是错的"。
-                        // 规则：attr 含 bit4(16) = 私密，否则公开。默认收藏夹 attr=0 也是公开。
-                        privacy = if ((f.optInt("attr", 0) and 16) != 0) 0 else 1,
+                        // [V186·可见范围位终局勘误] 私密位 = bit0（值1），不是 bit4 也不是 bit1！
+                        // 真机实测（带登录 Cookie 对 folder/edit 做控制变量，可重复可逆）：
+                        //   privacy=1（私密）→ attr bit0 置1（22→23）；privacy=0（公开）→ bit0 清0（23→22）。
+                        //   两态下 bit4 恒为1，bit4 根本不区分公开私密 —— V185 用 bit4 判断是错的，
+                        //   这正是用户说的"从一开始识别就是错的"：attr=22 其实是公开，却判成私密。
+                        // 结合官方文档 privacy 0=公开/1=私密：attr bit0=1→私密(App 0)，=0→公开(App 1)。
+                        // 默认收藏夹 attr=1（bit0=1）=私密，与 B站 默认夹不公开到空间一致。
+                        privacy = if ((f.optInt("attr", 0) and 1) != 0) 0 else 1,
                     )
                 }
             }
@@ -874,14 +876,13 @@ class BiliSource(private val context: Context) : OnlineSource {
                 is OnlineResult.Success -> p.data
                 is OnlineResult.Error -> return@withContext OnlineResult.Error(p.reason)
             }
-            // [V185·日志增强] 打出权威详情的原始 attr（十进制+二进制）与 intro，
-            // 用于定位「改公开/私密保存不生效」：attr bit4(16)=1 私密、=0 公开。
-            // 编辑保存后会再调一次本方法，日志里就能看到「提交前 attr → 提交后 attr」是否真的翻转。
+            // [V186·日志] 打出权威详情的原始 attr（十进制+二进制）与 intro。
+            // 私密位 = bit0(1)：bit0=1 私密、=0 公开（真机控制变量实测，见列表解析处注释）。
             val rawAttr = data.optInt("attr", 0)
             AppLog.i(
                 TAG,
                 "收藏夹详情 media_id=$collectionId rawAttr=$rawAttr bin=${rawAttr.toString(2)} " +
-                    "bit4=${if ((rawAttr and 16) != 0) 1 else 0} " +
+                    "bit0=${if ((rawAttr and 1) != 0) 1 else 0} " +
                     "title=${data.optString("title")} intro=${data.optString("intro")} " +
                     "type=${data.optInt("type", -1)} media_count=${data.optInt("media_count", -1)}",
             )
@@ -893,7 +894,7 @@ class BiliSource(private val context: Context) : OnlineSource {
                     artworkUrl = data.optString("cover").takeIf { it.startsWith("http") },
                     trackCount = data.optInt("media_count"),
                     sourceId = sourceId,
-                    privacy = if ((rawAttr and 16) != 0) 0 else 1,
+                    privacy = if ((rawAttr and 1) != 0) 0 else 1,
                 ),
             )
         }
