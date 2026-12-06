@@ -160,10 +160,16 @@ internal fun SponsorPage(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    if (refreshHint.isNotEmpty()) "$refreshHint · 数据截至 ${stats.updated}"
-                    else "数据截至 ${stats.updated}",
+                    // [V178·固定单行] 旧版把 "已同步 GitHub 数据 · 数据截至 01:45" 全拼上，
+                    // 首次组合时 refreshHint 还是空串 → 短文案，数据回来后变长 → 换行，
+                    // 把下面两张收款卡整体下推，就是用户说的"打开一瞬间界面跳一下"。
+                    // 现在固定一句短文案 + maxLines=1，高度恒定；失败态也用等长文案。
+                    if (refreshHint.startsWith("更新失败")) "数据同步失败，点右侧重试"
+                    else "数据已同步至 ${stats.updated}",
                     color = summary,
                     fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))

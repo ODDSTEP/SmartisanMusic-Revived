@@ -119,7 +119,8 @@ internal fun PluginMarketPage(
             }
             // 第二组：Lazer 社区插件（去重后）
             if (lazerEntries.isNotEmpty()) {
-                item { Spacer(Modifier.height(12.dp)); OnlineSectionHeader("插件源 · Lazer 社区市场") }
+                // [V178·间距对齐样板] 去掉 12dp Spacer（更多页样板组间不加 Spacer）。
+                item { OnlineSectionHeader("插件源 · Lazer 社区市场") }
                 itemsIndexed(lazerEntries, key = { _, e -> "lazer_" + e.id }) { _, entry ->
                     val installed = entry.id in installedIds
                     val status = when {

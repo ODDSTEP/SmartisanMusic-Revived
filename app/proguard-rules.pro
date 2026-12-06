@@ -59,3 +59,14 @@
 # 反射与 SPI 相关：标签实现靠 TagOptionSingleton + 反射实例化，避免被裁剪后写标签失败
 -keep class org.jaudiotagger.** { *; }
 -keepclassmembers class org.jaudiotagger.** { *; }
+
+# ---------- Lua 插件运行时（luaj-jse）----------
+# [V178·插件全部加载失败根治] luaj 的 Globals 内部按类名装载 Bit32Lib 等库；
+# R8 把这些内部类（如 Bit32Lib$Bit32LibV）裁掉/改名后，真机报
+#   NoClassDefFoundError: org.luaj.vm2.lib.Bit32Lib$Bit32LibV
+# 结果 5 个插件全部加载失败、在线平台列表里只剩 2 个原生源，
+# 用户看到的就是「插件源里没有平台入口，只有插件市场一行」。
+# luaj 是解释器：类通过字符串/反射访问，必须整套保留并禁止优化。
+-keep class org.luaj.** { *; }
+-keepclassmembers class org.luaj.** { *; }
+-dontwarn org.luaj.**

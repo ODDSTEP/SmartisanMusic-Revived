@@ -38,8 +38,13 @@ class V161ContractTest {
             comp.contains("themedListRowBackground("))
         assertTrue("OnlinePlatformRow 须用 group_list_item_bg_mid 原厂平铺背景",
             comp.contains("group_list_item_bg_mid"))
+        // [V178] 分组标题实现统一收敛到 SectionLetterHeader（更多页/歌曲页/在线页共用一份），
+        // 断言随之改为「委托 + 唯一实现里有灰底回退」，意图不变。
+        assertTrue("分组标题须复用统一的 SectionLetterHeader",
+            comp.contains("SectionLetterHeader("))
+        val header = read("ui/components/SectionLetterHeader.kt")
         assertTrue("分组标题无莫奈时须回退 smartlist_header_bg 灰底",
-            comp.contains("R.drawable.smartlist_header_bg"))
+            header.contains("R.drawable.smartlist_header_bg"))
     }
 
     // ---- ③ 原生源仓库 App 内页（不再跳外部浏览器）----

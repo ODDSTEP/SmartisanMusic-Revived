@@ -116,116 +116,88 @@ internal fun NavigationEditorOverlay(
                     val dockedTabs = draftDockedSourceIds.mapNotNull { id ->
                         availableOnlineDocks.firstOrNull { it.sourceId == id }
                     }
-                    // [V171·对齐] 旧版固定 64dp 宽 + 8dp 间距，与下方「更多」区 5 等分对不齐。
-                    // 改为与「更多」区相同的 5 等分列宽，图标逐列对齐；不足 5 个补空位。
                     val undockedDocks =
                         availableOnlineDocks.filter { it.sourceId !in draftDockedSourceIds }
-                    Row(Modifier.fillMaxWidth()) {
-                        dockedTabs.forEach { dock ->
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(64.dp)
-                                    .onGloballyPositioned { dockBounds[dock.sourceId] = it.boundsInRoot() }
-                                    .graphicsLayer { alpha = if (dockDraggingId == dock.sourceId) 0.35f else 1f }
-                                    .pointerInput(dock.sourceId) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { dockDraggingId = dock.sourceId },
-                                            onDrag = { change, _ ->
-                                                change.consume()
-                                                dockPointer = (dockBounds[dock.sourceId]?.topLeft ?: Offset.Zero) + change.position
-                                            },
-                                            onDragEnd = {
-                                                // [V173] 落到未固定项上=把自己拖出底栏（移出）；
-                                                // 落到已固定项上=交换顺序（真正可调位置，非移队尾）。
-                                                dockBounds.entries
-                                                    .firstOrNull { it.key != dock.sourceId && it.value.contains(dockPointer) }
-                                                    ?.key
-                                                    ?.let { targetId ->
-                                                        val targetIsDocked = targetId in draftDockedSourceIds
-                                                        if (!targetIsDocked) {
-                                                            onDockToggle(dock.sourceId, false) // 拖出底栏
-                                                        } else {
-                                                            val reordered = draftDockedSourceIds.toMutableList()
-                                                            val a = reordered.indexOf(dock.sourceId)
-                                                            val b = reordered.indexOf(targetId)
-                                                            if (a >= 0 && b >= 0) {
-                                                                reordered[a] = targetId
-                                                                reordered[b] = dock.sourceId
-                                                                onDockReorder(reordered.toList())
+                    // [V178·逐列对齐] 旧版按固定 5 等分补位，但下方「更多」区是按 overflow 项数平分
+                    // （3 项=3 等分），两边列宽不同 → 哔哩哔哩对不上「我喜欢的歌曲」。
+                    // 现在在线平台行的列数直接取下方 overflow 的项数，保证第 N 个平台与第 N 个本地项同列。
+                    val onlineColumns = draft.overflowDestinations.size.coerceAtLeast(1)
+                    val allDocks = dockedTabs + undockedDocks
+                    Column(Modifier.fillMaxWidth()) {
+                        allDocks.chunked(onlineColumns).forEach { rowDocks ->
+                            Row(Modifier.fillMaxWidth()) {
+                                rowDocks.forEach { dock ->
+                                    val docked = dock.sourceId in draftDockedSourceIds
+                                    Box(
+                                        Modifier.weight(1f)
+                                            .height(64.dp)
+                                            .onGloballyPositioned { dockBounds[dock.sourceId] = it.boundsInRoot() }
+                                            .graphicsLayer { alpha = if (dockDraggingId == dock.sourceId) 0.35f else 1f }
+                                            .pointerInput(dock.sourceId) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = { dockDraggingId = dock.sourceId },
+                                                    onDrag = { change, _ ->
+                                                        change.consume()
+                                                        dockPointer = (dockBounds[dock.sourceId]?.topLeft ?: Offset.Zero) + change.position
+                                                    },
+                                                    onDragEnd = {
+                                                        // 落点判定：拖到「未固定项」= 移出底栏；拖到「已固定项」= 加入/换位。
+                                                        dockBounds.entries
+                                                            .firstOrNull { it.key != dock.sourceId && it.value.contains(dockPointer) }
+                                                            ?.key
+                                                            ?.let { targetId ->
+                                                                val targetDocked = targetId in draftDockedSourceIds
+                                                                when {
+                                                                    docked && !targetDocked ->
+                                                                        onDockToggle(dock.sourceId, false) // 拖出底栏
+                                                                    docked && targetDocked -> {
+                                                                        val reordered = draftDockedSourceIds.toMutableList()
+                                                                        val a = reordered.indexOf(dock.sourceId)
+                                                                        val b = reordered.indexOf(targetId)
+                                                                        if (a >= 0 && b >= 0) {
+                                                                            reordered[a] = targetId
+                                                                            reordered[b] = dock.sourceId
+                                                                            onDockReorder(reordered.toList())
+                                                                        }
+                                                                    }
+                                                                    !docked && targetDocked -> {
+                                                                        onDockToggle(dock.sourceId, true)
+                                                                        val current = draftDockedSourceIds.toMutableList()
+                                                                        if (targetId in current && dock.sourceId in current) {
+                                                                            val from = current.indexOf(dock.sourceId)
+                                                                            val to = current.indexOf(targetId)
+                                                                            current.removeAt(from)
+                                                                            current.add(to.coerceAtMost(current.size), dock.sourceId)
+                                                                            onDockReorder(current.toList())
+                                                                        }
+                                                                    }
+                                                                }
                                                             }
-                                                        }
-                                                    }
-                                                dockDraggingId = null
+                                                        dockDraggingId = null
+                                                    },
+                                                    onDragCancel = { dockDraggingId = null },
+                                                )
                                             },
-                                            onDragCancel = { dockDraggingId = null },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        // [V178] 撑满整格（与下方本地项一致），不再固定 64dp 宽，
+                                        // 否则格内左对齐会让图标偏离列中心。
+                                        SmartisanBottomTabItem(
+                                            destination = MusicDestination.More,
+                                            selected = docked,
+                                            onClick = { onDockToggle(dock.sourceId, !docked) },
+                                            modifier = Modifier.fillMaxWidth().height(64.dp),
+                                            overrideLabel = dock.label,
+                                            overrideIconRes = dock.iconRes,
+                                            whiteOnPress = true,
                                         )
                                     }
-                            ) {
-                                SmartisanBottomTabItem(
-                                    destination = MusicDestination.More, // 占位：图标/短名由 override 提供
-                                    selected = true,
-                                    onClick = { onDockToggle(dock.sourceId, false) }, // 点已固定项=移出
-                                    modifier = Modifier.width(64.dp).height(64.dp),
-                                    overrideLabel = dock.label,
-                                    overrideIconRes = dock.iconRes,
-                                    whiteOnPress = true,
-                                )
+                                }
+                                // 补空位到与下方相同的列数
+                                repeat((onlineColumns - rowDocks.size).coerceAtLeast(0)) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
-                        }
-                        // 未固定的平台：点击加入底栏，长按拖拽到已固定项=加入底栏并插到该位置，
-                        // 与原生「更多区项拖到底栏区」交互一致（V173：不再是只能点击）。
-                        undockedDocks.forEach { dock ->
-                            Box(
-                                Modifier.weight(1f)
-                                    .height(64.dp)
-                                    .onGloballyPositioned { dockBounds[dock.sourceId] = it.boundsInRoot() }
-                                    .graphicsLayer { alpha = if (dockDraggingId == dock.sourceId) 0.35f else 1f }
-                                    .pointerInput(dock.sourceId) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { dockDraggingId = dock.sourceId },
-                                            onDrag = { change, _ ->
-                                                change.consume()
-                                                dockPointer = (dockBounds[dock.sourceId]?.topLeft ?: Offset.Zero) + change.position
-                                            },
-                                            onDragEnd = {
-                                                // 拖到已固定项上=加入底栏：先 toggle 加入，再把它换到目标位置。
-                                                dockBounds.entries
-                                                    .firstOrNull { it.key != dock.sourceId && it.value.contains(dockPointer) }
-                                                    ?.key
-                                                    ?.let { targetId ->
-                                                        onDockToggle(dock.sourceId, true)
-                                                        // 目标若在底栏，调整顺序使新加入项紧邻目标位置
-                                                        val current = draftDockedSourceIds.toMutableList()
-                                                        if (targetId in current && dock.sourceId in current) {
-                                                            val from = current.indexOf(dock.sourceId)
-                                                            val to = current.indexOf(targetId)
-                                                            current.removeAt(from)
-                                                            current.add(to.coerceAtMost(current.size), dock.sourceId)
-                                                            onDockReorder(current.toList())
-                                                        }
-                                                    }
-                                                dockDraggingId = null
-                                            },
-                                            onDragCancel = { dockDraggingId = null },
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SmartisanBottomTabItem(
-                                    destination = MusicDestination.More,
-                                    selected = false,
-                                    onClick = { onDockToggle(dock.sourceId, true) },
-                                    modifier = Modifier.width(64.dp).height(64.dp),
-                                    overrideLabel = dock.label,
-                                    overrideIconRes = dock.iconRes,
-                                    whiteOnPress = true,
-                                )
-                            }
-                        }
-                        // 补空位到 5 列，保证与下方「更多」区逐列对齐
-                        repeat((5 - dockedTabs.size - undockedDocks.size).coerceAtLeast(0)) {
-                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }

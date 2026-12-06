@@ -519,38 +519,10 @@ internal fun MoreTitleBar(onSettingsClick: () -> Unit, onSearchClick: () -> Unit
  */
 @Composable
 private fun MoreSectionHeader(title: String) {
-    // [v16·分隔栏莫奈化] 灰栏铺不铺莫奈由独立开关控制：开启时用 surfaceContainer 容器色，
-    // 关闭回退官方 smartlist_header_bg 灰底（零改动）。
-    val containerColor = monetSurfaceContainer()
-    // [1.4.29·R121] 字母/标题色按本处真实底色算对比度；未开分隔栏莫奈化时回退原厂文字色。
-    val letterColor = monetSeparatorLetterColor(containerColor)
-    Box(
-        Modifier.fillMaxWidth()
-            .height(26.dp)
-            .then(
-                if (containerColor != null) {
-                    Modifier.background(containerColor)
-                } else {
-                    Modifier.smartisanPainterBackground(
-                        rememberSmartisanDrawablePainter(R.drawable.smartlist_header_bg)
-                    )
-                }
-            )
-            .padding(
-                start = dimensionResource(R.dimen.listview_items_margin_left)
-            ),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        BasicText(
-            title,
-            style =
-                TextStyle(
-                    color = letterColor ?: colorResource(R.color.title_text_color),
-                    fontSize = 13.5.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = true),
-                ),
-        )
-    }
+    // [V178·分组标题唯一实现] 本页是列表式 UI 的样板，但它自己也曾是一份独立实现。
+    // 现在统一委托给 SectionLetterHeader（歌曲页字母栏同款：26dp 高、smartlist_header_bg
+    // 或莫奈容器色、13.5sp、对比度自动取字色），全 App 共用一份。
+    com.smartisan.music.ui.components.SectionLetterHeader(title)
 }
 
 /** [v19·更多页状态小字] 均衡器预设 → 当前状态文案（与设置页 labelText 同口径）。 */

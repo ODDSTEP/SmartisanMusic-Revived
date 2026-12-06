@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -37,9 +38,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.BasicText
 import androidx.core.net.toUri
 import com.smartisan.music.R
+import com.smartisan.music.ui.library.cardTextureMonet
+import com.smartisan.music.ui.settings.settingsTextStyle
 import com.smartisan.music.ui.components.SmartisanTitleBar
 import com.smartisan.music.ui.components.SmartisanTitleBarAction
 import com.smartisan.music.ui.components.collectSmartisanPressedAsState
@@ -290,6 +294,8 @@ fun AboutSectionRows(
     var statusText by remember { mutableStateOf("") }
     var available by remember { mutableStateOf<ReleaseInfo?>(null) }
     var progress by remember { mutableIntStateOf(-1) }
+    // [V178·当前版本可点] 点「当前版本」弹居中弹窗，说明本版更新了什么、建议验收哪些点。
+    var showVersionNotes by remember { mutableStateOf(false) }
     // [V160·关于卡片按标准重做] 行数随“有更新”动态变化：常规 5 行；有更新时多
     // 「跳过此版本」「用浏览器下载」两行 → 7 行，顶/中/底圆角连成一张标准卡。
     // [V163·转码缓存迁入关于] 末行由「全部版本」腾给「转码缓存」，常规 5 / 有更新 7。
@@ -319,7 +325,7 @@ fun AboutSectionRows(
     // 彻底替换旧自建 UpdateInfoRow（group_list_item_bg + iconArea/2 缩进 + 可变 heightIn），
     // 后者正是用户多轮反馈“关于卡片与其它卡片差别巨大”的根因。
 
-    // 当前版本（只读，无箭头）
+    // 当前版本（V178：可点击 → 居中弹窗说明本版更新与验收点）
     val srcVersion = remember { MutableInteractionSource() }
     SettingsRow(
         R.string.update_current_version,
@@ -327,10 +333,14 @@ fun AboutSectionRows(
         RowShape.at(0, rowCount),
         true,
         srcVersion,
-        Modifier,
+        Modifier.clickable(srcVersion, null, onClick = smartisanClick { showVersionNotes = true }),
         titleText = stringResource(R.string.update_current_version),
     ) {
-        StandardRowValue(currentVersion, arrow = false)
+        StandardRowValue(currentVersion, arrow = true)
+    }
+
+    if (showVersionNotes) {
+        VersionNotesDialog(onDismiss = { showVersionNotes = false })
     }
 
     // [V155·状态并入蓝字] 检查状态直接作为“检查更新”行蓝字 value。
@@ -621,5 +631,102 @@ private fun openCoolapkProfile(context: android.content.Context) {
             true
         }.getOrDefault(false)
         if (ok) return
+    }
+}
+
+/**
+ * [V178·当前版本说明弹窗] 居中弹窗样板（与「播放速度」「分隔符」同款）：
+ * 外层 `revone_global_dialog_shape_background` 浅灰四角圆角卡 + 48dp 标题区 +
+ * 内层 `revone_global_dialog_message_background` 白色直角内容 + 底部 `revone_dialog_button_bg_selector`。
+ * 只展示 [VersionHighlights]，不写实现细节。
+ */
+@Composable
+private fun VersionNotesDialog(onDismiss: () -> Unit) {
+    com.smartisan.music.ui.components.SmartisanModal(
+        onDismiss = onDismiss,
+        modifier =
+            Modifier
+                .widthIn(max = dimensionResource(R.dimen.revone_global_dialog_content_width))
+                .fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .cardTextureMonet(
+                    R.drawable.revone_global_dialog_shape_background
+                )
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(dimensionResource(R.dimen.revone_dialog_button_height)),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    "版本更新 · ${VersionHighlights.version}",
+                    style =
+                        TextStyle(
+                            color = androidx.compose.ui.res.colorResource(R.color.title_color),
+                            fontSize = 17.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = true),
+                        ),
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth()
+                    .cardTextureMonet(
+                        R.drawable.revone_global_dialog_message_background
+                    )
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                VersionNoteGroup("本次更新", VersionHighlights.changes)
+                Spacer(Modifier.height(14.dp))
+                VersionNoteGroup("建议验收", VersionHighlights.acceptance)
+            }
+            com.smartisan.music.ui.components.SmartisanDialogButton(
+                "知道了",
+                onDismiss,
+                Modifier.fillMaxWidth()
+                    .height(dimensionResource(R.dimen.revone_dialog_button_height)),
+                backgroundRes = R.drawable.revone_dialog_button_bg_selector,
+                textColorRes = R.color.blue_btn_text_color_selector,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VersionNoteGroup(title: String, items: List<String>) {
+    BasicText(
+        title,
+        style =
+            settingsTextStyle(summary = true)
+                .copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+    )
+    Spacer(Modifier.height(6.dp))
+    items.forEach { item ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            BasicText(
+                "·",
+                style =
+                    TextStyle(
+                        color = androidx.compose.ui.res.colorResource(R.color.setting_item_summary_text_color),
+                        fontSize = 13.sp,
+                        platformStyle = PlatformTextStyle(includeFontPadding = true),
+                    ),
+            )
+            BasicText(
+                item,
+                Modifier.weight(1f).padding(start = 6.dp),
+                style =
+                    TextStyle(
+                        color = androidx.compose.ui.res.colorResource(R.color.setting_item_text_color),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        platformStyle = PlatformTextStyle(includeFontPadding = true),
+                    ),
+            )
+        }
     }
 }

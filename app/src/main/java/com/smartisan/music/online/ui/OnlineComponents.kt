@@ -66,26 +66,13 @@ internal fun OnlineTitleBar(
 /** 分组标题：复用歌曲页首字母分隔栏视觉（灰底 + 莫奈容器色 + 左内边距）。 */
 @Composable
 internal fun OnlineSectionHeader(title: String) {
-    // [V171·固定样式] 用户要求分组标题必须像「更多页小标题/歌曲页字母栏」一样固定：
-    // 固定高度 26dp、固定背景 smartlist_header_bg 灰条、固定字号 13.5sp、固定文字色。
-    // 旧实现走莫奈容器色，容器色与页面背景接近时整条标题"消失"，看起来没按列表样式走。
-    Box(
-        Modifier.fillMaxWidth().height(26.dp)
-            .smartisanPainterBackground(
-                rememberSmartisanDrawablePainter(R.drawable.smartlist_header_bg)
-            )
-            .padding(start = dimensionResource(R.dimen.listview_items_margin_left)),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        BasicText(
-            title,
-            style = TextStyle(
-                color = colorResource(R.color.title_text_color),
-                fontSize = 13.5.sp,
-                platformStyle = PlatformTextStyle(includeFontPadding = true),
-            ),
-        )
-    }
+    // [V178·列表式UI样板对齐] 用户指出：本页分组标题的**背景与间距**和「更多」页不一致
+    //（原生源/插件源两条标题背景不显灰、插件源上方还多出 16dp 空白）。
+    // 根因是本函数自己写了一套：写死 smartlist_header_bg + title_text_color，
+    // 不随色彩主题变；而样板（更多页 MoreSectionHeader / 歌曲页 SectionLetterHeader）
+    // 会走 monetSurfaceContainer() 容器色 + monetSeparatorLetterColor 对比度。
+    // 现在直接复用同一份实现，全 App 只有一种分组标题。
+    com.smartisan.music.ui.components.SectionLetterHeader(title)
 }
 
 /** 通用行：图标 + 标题 + 右侧主题色状态小字 + 箭头，按下态用 smartisanClick。 */

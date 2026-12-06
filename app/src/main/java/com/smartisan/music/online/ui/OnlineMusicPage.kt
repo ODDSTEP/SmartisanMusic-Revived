@@ -183,7 +183,9 @@ private fun PlatformListPage(
                 }
             }
             item {
-                Spacer(Modifier.height(16.dp))
+                // [V178·间距对齐样板] 旧版这里先塞 16dp Spacer 再放标题，
+                // 实机就是「插件源上面多出一块空白」。更多页样板组间不加 Spacer，
+                // 直接由 26dp 灰条本身分隔；这里照做。
                 OnlineSectionHeader("插件源 · Lazer 社区市场")
             }
             itemsIndexed(pluginSources, key = { _, s -> s.sourceId }) { _, source ->
