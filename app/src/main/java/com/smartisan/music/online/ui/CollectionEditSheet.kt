@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,28 @@ internal fun CollectionEditSheet(
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) } // [V173] 操作记录面板
+    // [V185·简介被清空根治] created/list-all 不返回 intro，列表传来的 description 常为空。
+    // 打开编辑弹窗前拉一次 folder/info 拿权威 title/intro/privacy，避免"改完保存把简介写空"
+    // 以及"可见范围勾选与真实状态不符"。加载完成前不覆盖用户已输入的内容。
+    // [V185] 用户是否已手动改过字段：folder/info 是异步返回的，旧实现无条件回填
+    // title/intro/privacy —— 若用户先点了「公开/私密」或改了文字，慢返回会把用户刚选的值
+    // 覆盖回服务器旧值，保存时发出的就是旧值（用户看到"改了保存不生效"）。
+    // 只有用户尚未操作时才允许权威值回填。
+    var userEdited by remember(collection.id) { mutableStateOf(false) }
+    LaunchedEffect(collection.id) {
+        when (val r = source.collectionInfo(collection.id)) {
+            is OnlineResult.Success -> {
+                val info = r.data
+                if (!userEdited) {
+                    if (info.title.isNotBlank()) title = info.title
+                    intro = info.description
+                    privacy = info.privacy
+                }
+            }
+            is OnlineResult.Error -> Unit // 拉不到就沿用列表值，不阻塞编辑
+        }
+    }
+    fun markEdited() { userEdited = true }
 
     fun save() {
         if (busy) return
@@ -133,9 +156,9 @@ internal fun CollectionEditSheet(
                 .padding(horizontal = dimensionResource(R.dimen.menu_dialog_horizontal_distance))
                 .padding(vertical = 12.dp),
         ) {
-            FieldBox(label = "标题", value = title, onChange = { title = it })
+            FieldBox(label = "标题", value = title, onChange = { title = it; markEdited() })
             Spacer(Modifier.height(10.dp))
-            FieldBox(label = "简介", value = intro, onChange = { intro = it }, singleLine = false)
+            FieldBox(label = "简介", value = intro, onChange = { intro = it; markEdited() }, singleLine = false)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
@@ -143,9 +166,9 @@ internal fun CollectionEditSheet(
                     style = TextStyle(color = colorResource(R.color.title_color), fontSize = 14.sp),
                     modifier = Modifier.weight(1f),
                 )
-                PrivacyChoice(label = "公开", checked = privacy == 1) { privacy = 1 }
+                PrivacyChoice(label = "公开", checked = privacy == 1) { privacy = 1; markEdited() }
                 Spacer(Modifier.width(8.dp))
-                PrivacyChoice(label = "私密", checked = privacy == 0) { privacy = 0 }
+                PrivacyChoice(label = "私密", checked = privacy == 0) { privacy = 0; markEdited() }
             }
             if (message.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
