@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.smartisan.music.R
+import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.playback.EmbeddedLyrics
 import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
 import kotlin.math.abs
@@ -484,6 +485,17 @@ private fun PlaybackCoverPage(
                                     withinScratchRegion -> CoverDragMode.DiscScratch
                                     else -> CoverDragMode.None
                                 }
+                            // [V187·16:9触摸定位] 用户实测 16:9 小手机点唱盘全无反应、20:9 正常。
+                            // 触摸路径原本零打点，无法定位。这里在每次 DOWN 打一条：
+                            // 尺寸(size)、点击位置、半径、判定模式、开关态——下次复测日志即可判定
+                            // 是"点击没进来"还是"判定成打碟/唱针却没动作"。低频（仅按下时）不刷屏。
+                            AppLog.i(
+                                "DiscTouch",
+                                "DOWN size=${size.width}x${size.height} center=(${center.x.toInt()},${center.y.toInt()}) " +
+                                    "r=${radius.toInt()} pt=(${down.position.x.toInt()},${down.position.y.toInt()}) " +
+                                    "mode=$dragMode scratchAvail=$scratchAvailable needleAvail=$needleSeekAvailable " +
+                                    "scale=${"%.3f".format(scale)}",
+                            )
 
                             when (dragMode) {
                                 CoverDragMode.None -> {
@@ -514,6 +526,7 @@ private fun PlaybackCoverPage(
                                                         tapTouchSlop = tapTouchSlop,
                                                     )
                                             ) {
+                                                AppLog.i("DiscTouch", "TAP→切歌词 mode=None")
                                                 latestVisualPageToggle()
                                             }
                                             break
@@ -578,6 +591,7 @@ private fun PlaybackCoverPage(
                                                     tapTouchSlop = tapTouchSlop,
                                                 )
                                             ) {
+                                                AppLog.i("DiscTouch", "TAP→切歌词 mode=DiscScratch未拖动")
                                                 latestVisualPageToggle()
                                             }
                                             cancelled = false
