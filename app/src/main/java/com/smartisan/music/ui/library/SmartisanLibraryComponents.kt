@@ -377,7 +377,10 @@ internal fun LibrarySummaryRow(
                 }
             BasicText(
                 subtitle,
-                Modifier.padding(top = lineSpacing),
+                // [V187·大字体副标题溢出] 副标题原来只 padding、没有宽度约束，系统字体 1.3× 时
+                // 超长副标题右侧溢出屏幕（报告 font130-songs.png）。标题保留全局跑马灯不动，
+                // 副标题补 fillMaxWidth + Ellipsis：限在列宽内、超长省略，不再溢出。
+                Modifier.fillMaxWidth().padding(top = lineSpacing),
                 style =
                     TextStyle(
                         color = smartisanPressedTextColor(subtitleBase, pressed),
@@ -385,7 +388,7 @@ internal fun LibrarySummaryRow(
                         platformStyle = PlatformTextStyle(includeFontPadding = true),
                     ),
                 maxLines = 1,
-                overflow = TextOverflow.Clip,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         trailingContent?.invoke(this, pressed)
