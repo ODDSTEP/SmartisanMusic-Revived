@@ -45,21 +45,29 @@ import com.smartisan.music.ui.theme.monetSeparatorLetterColor
 import com.smartisan.music.ui.theme.currentThemePalette
 import com.smartisan.music.ui.theme.themedListRowBackground
 
-/** 在线页标题栏：返回箭头 + 标题，布局/阴影沿用全局 SmartisanTitleBar。 */
+/**
+ * 在线页标题栏：返回箭头 + 标题 + 右侧动作，布局/阴影沿用全局 SmartisanTitleBar。
+ *
+ * [V193·底栏 tab] `onBack` 改为可空：底栏平台页是一级页面（跟歌曲页/专辑页同级），
+ * 没有可返回的上级，传 null 即不画返回箭头；二级页（收藏夹详情/插件市场等）照旧传回调。
+ */
 @Composable
 internal fun OnlineTitleBar(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     actions: List<SmartisanTitleBarAction> = emptyList(),
 ) {
     SmartisanTitleBar(
         title = title,
-        navigationIcon = SmartisanTitleBarAction(
-            R.drawable.standard_icon_back_selector,
-            "返回",
-            onBack,
-        ),
-        action = actions.firstOrNull(),
+        navigationIcon =
+            onBack?.let { back ->
+                SmartisanTitleBarAction(
+                    R.drawable.standard_icon_back_selector,
+                    "返回",
+                    back,
+                )
+            },
+        actions = actions,
     )
 }
 

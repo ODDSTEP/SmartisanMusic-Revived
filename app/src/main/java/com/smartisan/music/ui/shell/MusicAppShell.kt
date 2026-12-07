@@ -811,11 +811,10 @@ private fun MusicAppShellContent(
         backFromAlbumDetail()
     }
 
-    // [1.4.47·平台底栏固定项] 平台页列表层返回：清除激活态回到上一个本地页。
-    // 收藏夹详情层有子 BackHandler（后注册、优先级更高）先消费，不会误退整个平台页。
-    BackHandler(enabled = activeOnlineDockSourceId != null) {
-        activeOnlineDockSourceId = null
-    }
+    // [V193·底栏 tab 语义] 平台页是底栏一级页面（与歌曲页/专辑页同级），不存在「返回上一个页面」。
+    // 原 BackHandler 会把系统返回键变成「切回上一个本地 tab」，用户指出该行为不合理，已移除；
+    // 系统返回键交回默认（根 tab 上退出 App，与歌曲页一致）。收藏夹详情等二级层仍由
+    // CollectionDetailPage 自己的 BackHandler 处理内部返回。
 
     BackHandler(enabled = currentDestination == MusicDestination.Songs && songsEditMode) {
         exitSongsEditMode()
@@ -967,7 +966,7 @@ private fun MusicAppShellContent(
                     if (dockSource != null) {
                         com.smartisan.music.online.ui.OnlinePlatformPage(
                             source = dockSource,
-                            onBack = { activeOnlineDockSourceId = null },
+                            // [V193·底栏 tab] 不传 onBack：一级页面无返回箭头。
                             onAddToPlaylist = { track ->
                                 requestAddToPlaylist(
                                     listOf(

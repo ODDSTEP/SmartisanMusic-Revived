@@ -60,6 +60,7 @@ import com.smartisan.music.ui.library.cardTextureMonet
 import com.smartisan.music.data.memory.insight
 import com.smartisan.music.data.settings.*
 import com.smartisan.music.ui.components.*
+import com.smartisan.music.online.ui.StandardRowValue
 import com.smartisan.music.ui.navigation.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -353,15 +354,64 @@ internal fun SettingsRootPage(
             )
         }
         // 1.4.11 · S12：单包三引擎切换入口（重启生效）。独立成区，不动原输出分区 shape 链。
+        // [V193·转码缓存迁入] 用户要求把「转码缓存」从「关于」卡片移到播放引擎卡片、放在引擎选项下面——
+        // 它是解码/转码引擎的产物（DFF/APE→FLAC 落盘），归到引擎区语义更顺。两行 Top+Bottom 连成一张卡。
         SettingsSection(R.string.settings_section_engine) {
             val engineMode by com.smartisan.music.data.settings.EngineModeStore.mode.collectAsState()
             SettingsValueRow(
                 R.string.playback_engine,
                 stringResource(engineMode.labelRes),
                 true,
-                RowShape.Single,
+                RowShape.Top,
                 onEngineClick,
             )
+            // [V193] 转码缓存占用：显示当前占用 + 点击二次确认清理（从关于卡片搬来，逻辑不变）。
+            var transcodeCacheSize by remember { mutableStateOf(0L) }
+            var transcodeCacheRefresh by remember { mutableStateOf(0) }
+            var showTranscodeCacheClear by remember { mutableStateOf(false) }
+            LaunchedEffect(transcodeCacheRefresh) {
+                transcodeCacheSize =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.smartisan.music.playback.ApeTranscoder.cacheSizeBytes(context)
+                    }
+            }
+            val srcTranscodeCache = remember { MutableInteractionSource() }
+            SettingsRow(
+                R.string.transcode_cache,
+                null,
+                RowShape.Bottom,
+                true,
+                srcTranscodeCache,
+                Modifier.clickable(srcTranscodeCache, null, onClick = smartisanClick {
+                    showTranscodeCacheClear = true
+                }),
+                titleText = stringResource(R.string.transcode_cache),
+            ) {
+                StandardRowValue(
+                    android.text.format.Formatter.formatShortFileSize(context, transcodeCacheSize),
+                    arrow = true,
+                )
+            }
+            if (showTranscodeCacheClear) {
+                com.smartisan.music.ui.components.SmartisanDeleteConfirmation(
+                    stringResource(R.string.transcode_cache_clear_confirm),
+                    { showTranscodeCacheClear = false },
+                    {
+                        showTranscodeCacheClear = false
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.smartisan.music.playback.ApeTranscoder.clearCache(context)
+                            }
+                            transcodeCacheRefresh++
+                            android.widget.Toast.makeText(
+                                context,
+                                R.string.transcode_cache_cleared,
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                )
+            }
         }
         SettingsSection(R.string.settings_section_output) {
             val usbDevices by com.smartisan.music.playback.UsbAudioMonitor.devices.collectAsState(

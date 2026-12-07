@@ -118,7 +118,8 @@ internal fun MainTitleBar(
                             resources.getString(R.string.setting),
                             {},
                         )
-                destination != MusicDestination.Artist ->
+                destination != MusicDestination.Artist &&
+                    destination != MusicDestination.AggregateSearch ->
                     left +=
                         icon(
                             R.drawable.standard_icon_multi_select_selector,
@@ -143,13 +144,16 @@ internal fun MainTitleBar(
                     )
             }
             // 搜索图标任何情况下在最右上（1.2.16 统一规范）：注意右侧动作倒序渲染，
-            // search 必须是 right 列表第一项；切换视图放其后（视觉上在搜索左侧）
-            right +=
-                icon(
-                    R.drawable.search_btn_selector,
-                    resources.getString(R.string.tab_local_search),
-                    onSearchClick,
-                )
+            // search 必须是 right 列表第一项；切换视图放其后（视觉上在搜索左侧）。
+            // [V195] 聚合搜索页例外：页内自带搜索框，再放全局搜索图标会重复。
+            if (destination != MusicDestination.AggregateSearch) {
+                right +=
+                    icon(
+                        R.drawable.search_btn_selector,
+                        resources.getString(R.string.tab_local_search),
+                        onSearchClick,
+                    )
+            }
             // 1.3.7：歌曲页顶栏搜索图标左边的收起按钮，只负责「排序栏」的收起/展开。
             // right 列表倒序渲染，放在 search 之后即视觉上位于搜索左边。
             // 去掉 1.3.6 的双击 + 深/浅色：不额外着色，颜色/透明度跟搜索、编辑图标

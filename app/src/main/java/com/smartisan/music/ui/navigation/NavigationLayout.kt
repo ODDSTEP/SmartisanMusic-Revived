@@ -124,6 +124,7 @@ internal val DefaultDestinationOrder =
         MusicDestination.Genre,
         MusicDestination.LovedSongs,
         MusicDestination.Folder,
+        MusicDestination.AggregateSearch,
     )
 
 internal const val MinBottomDestinationCount = 2

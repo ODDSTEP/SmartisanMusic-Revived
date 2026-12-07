@@ -10,6 +10,7 @@
     <string name="tab_style">风格</string>
     <string name="collect_music">我喜欢的歌曲</string>
     <string name="tab_directory">文件夹</string>
+    <string name="tab_aggregate_search">聚合搜索</string>
     <string name="tab_play_list">播放列表</string>
     <string name="tab_artist">艺术家</string>
     <string name="tab_album">专辑</string>

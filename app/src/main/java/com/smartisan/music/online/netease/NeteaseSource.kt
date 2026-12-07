@@ -143,7 +143,14 @@ class NeteaseSource(private val context: Context) : OnlineSource {
                 } else {
                     val profile = r.data.optJSONObject("profile") ?: JSONObject()
                     saveCred(Cred(cred.cookie, account.optLong("id").toString(), profile.optString("nickname"), profile.optString("avatarUrl")))
-                    OnlineResult.Success(LoginState(true, profile.optString("nickname"), profile.optString("avatarUrl")))
+                    OnlineResult.Success(
+                        LoginState(
+                            loggedIn = true,
+                            nickname = profile.optString("nickname"),
+                            avatarUrl = profile.optString("avatarUrl"),
+                            userId = account.optLong("id").toString(),
+                        )
+                    )
                 }
             }
             is OnlineResult.Error -> OnlineResult.Success(LoginState(false))
@@ -223,7 +230,15 @@ class NeteaseSource(private val context: Context) : OnlineSource {
                 803 -> {
                     val cookie = j.optString("cookie")
                     if (cookie.isNotEmpty()) saveCred(Cred(cookie, j.optString("userId"), j.optString("nickname"), ""))
-                    OnlineResult.Success(QrCheckResult.Success(LoginState(true, j.optString("nickname"))))
+                    OnlineResult.Success(
+                        QrCheckResult.Success(
+                            LoginState(
+                                loggedIn = true,
+                                nickname = j.optString("nickname"),
+                                userId = j.optString("userId"),
+                            )
+                        )
+                    )
                 }
                 801 -> OnlineResult.Success(QrCheckResult.Pending)
                 802 -> OnlineResult.Success(QrCheckResult.Pending)
@@ -397,6 +412,12 @@ class NeteaseSource(private val context: Context) : OnlineSource {
         val artists = s.optJSONArray("ar") ?: s.optJSONArray("artists") ?: JSONArray()
         val artist = (0 until artists.length()).joinToString("/") { artists.optJSONObject(it)?.optString("name").orEmpty() }
         val album = s.optJSONObject("al") ?: s.optJSONObject("album") ?: JSONObject()
+        // [V195·聚合搜索] 粗略位深：hr=高解析(24bit)；sq=CD 无损(16bit)；h/m=有损(16bit)。
+        // 只做列表粗标识，不冒充精确参数；都没有就留 0（界面不显示）。
+        val hasHr = s.optJSONObject("hr") != null
+        val hasSq = s.optJSONObject("sq") != null
+        val hasAnyBitrate =
+            s.optJSONObject("h") != null || s.optJSONObject("m") != null || s.optJSONObject("l") != null
         return OnlineTrack(
             id = s.optLong("id").toString(),
             title = s.optString("name"),
@@ -405,6 +426,12 @@ class NeteaseSource(private val context: Context) : OnlineSource {
             artworkUrl = album.optString("picUrl").takeIf { it.startsWith("http") },
             durationMs = s.optLong("duration"),
             sourceId = sourceId,
+            bitDepthHint = when {
+                hasHr -> 24
+                hasSq || hasAnyBitrate -> 16
+                else -> 0
+            },
+            hiRes = hasHr,
         )
     }
 }

@@ -302,23 +302,13 @@ fun AboutSectionRows(
     // [V166] 末行新增「支持开发者」（微信/支付宝赞助 + 开发数据可视化）→ 6 / 有更新 8。
     // [V167] 从弹窗改为二级页面，删除 showSponsor 状态。
     // [V170] 新增「联系开发者」一行；用户关闭「支持开发者」后该行消失，rowCount 随之变化。
+    // [V193·转码缓存迁出] 转码缓存移到「播放引擎」卡片（用户：它是引擎相关、不是关于信息）。
+    //   关于卡片尾部回到「支持开发者 / 联系开发者」两行，rowCount 相应 -1。
     val sponsorHidden by com.smartisan.music.data.settings.UiPrefsStore
         .sponsorHidden(context).collectAsState(initial = false)
-    val rowCount = 6 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)
-    // 尾部三行：转码缓存 / 支持开发者（可隐藏）/ 联系开发者
-    val tailRows = if (sponsorHidden) 2 else 3
-
-    // [V163] 转码缓存占用（原诊断卡片项迁入关于卡片）：显示占用 + 二次确认清理。
-    val contextForCache = LocalContext.current
-    val cacheScope = rememberCoroutineScope()
-    var transcodeCacheSize by remember { mutableStateOf(0L) }
-    var transcodeCacheRefresh by remember { mutableStateOf(0) }
-    var showTranscodeCacheClear by remember { mutableStateOf(false) }
-    LaunchedEffect(transcodeCacheRefresh) {
-        transcodeCacheSize = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.smartisan.music.playback.ApeTranscoder.cacheSizeBytes(contextForCache)
-        }
-    }
+    val rowCount = 5 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)
+    // 尾部两行：支持开发者（可隐藏）/ 联系开发者
+    val tailRows = if (sponsorHidden) 1 else 2
 
     // [V160] 每一行都复用设置页标准 SettingsRow + RowShape + StandardRowValue，
     // 与「在线音乐/插件管理/通用设置」等卡片完全同构（白底卡 + 固定行高 + 蓝字箭头），
@@ -450,30 +440,13 @@ fun AboutSectionRows(
     SettingsRow(
         R.string.update_open_releases,
         null,
-        RowShape.at(rowCount - 3, rowCount),
+        RowShape.at(rowCount - tailRows - 1, rowCount),
         true,
         srcReleases,
         Modifier.clickable(srcReleases, null, onClick = smartisanClick { openUrl(context, UpdateChecker.RELEASES_URL) }),
         titleText = stringResource(R.string.update_open_releases),
     ) {
         StandardRowValue("", arrow = true)
-    }
-
-    // [V163·转码缓存迁入关于] 末行：显示占用 + 点击二次确认清理（复用标准 SettingsRow）。
-    val srcCache = remember { MutableInteractionSource() }
-    SettingsRow(
-        R.string.transcode_cache,
-        null,
-        RowShape.at(rowCount - tailRows, rowCount),
-        true,
-        srcCache,
-        Modifier.clickable(srcCache, null, onClick = smartisanClick { showTranscodeCacheClear = true }),
-        titleText = stringResource(R.string.transcode_cache),
-    ) {
-        StandardRowValue(
-            android.text.format.Formatter.formatShortFileSize(contextForCache, transcodeCacheSize),
-            arrow = true,
-        )
     }
 
     // [V167·赞助渠道] 「支持开发者」二级页面；[V170] 用户在该页点「不再显示」后本行永久隐藏。
@@ -506,26 +479,6 @@ fun AboutSectionRows(
         StandardRowValue(stringResource(R.string.contact_developer_summary), arrow = true)
     }
 
-    if (showTranscodeCacheClear) {
-        com.smartisan.music.ui.components.SmartisanDeleteConfirmation(
-            stringResource(R.string.transcode_cache_clear_confirm),
-            { showTranscodeCacheClear = false },
-            {
-                showTranscodeCacheClear = false
-                cacheScope.launch {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        com.smartisan.music.playback.ApeTranscoder.clearCache(contextForCache)
-                    }
-                    transcodeCacheRefresh++
-                    android.widget.Toast.makeText(
-                        contextForCache,
-                        R.string.transcode_cache_cleared,
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            },
-        )
-    }
 }
 
 @Composable

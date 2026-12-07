@@ -73,6 +73,11 @@ internal data class SmartisanTitleBarAction(
     /** 1.3.6：图标等比放大系数（仅用于歌曲页三角形按钮，1f = 原尺寸）。 */
     val iconScale: Float = 1f,
     /**
+     * [V193·账号头像] 最右动作是否套「主题色实心圆角方块」背景。
+     * 默认 true 保持原有全部图标行为；账号头像是圆形图片，套方块底会露出四个角，故置 false。
+     */
+    val themedBlock: Boolean = true,
+    /**
      * [1.4.24·R21] 自定义矢量图标，优先于 [iconRes]。
      *
      * 歌曲页顶栏三角从 v19 的 PNG 位图改成矢量绘制：原 PNG 是 alpha=110 的 28×16
@@ -231,7 +236,7 @@ private fun TitleBarIcon(
     val isConfirmButton =
         action.iconRes == R.drawable.standard_icon_hignlight_confirm_selector ||
             action.iconRes == R.drawable.standard_icon_complete_selector
-    val useThemedBlock = isRightmost && palette != null && !isConfirmButton
+    val useThemedBlock = isRightmost && palette != null && !isConfirmButton && action.themedBlock
     // [回退 v11·搜索图标染色] 搜索放大镜恢复 v10 原样：不单独染色，走 forceWhite。
     // 1.4.2：顶栏最右图标不再按深浅色分流两种背景。浅色/深色一律用「主题色实心
     // 圆角方块」（同款 ConfirmBlock），图标本身由 forceWhite 染白（浅色实心纯白 /

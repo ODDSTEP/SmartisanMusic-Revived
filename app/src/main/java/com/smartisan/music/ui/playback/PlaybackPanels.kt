@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,10 +50,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -236,12 +239,47 @@ internal fun PlaybackLyricsOverlay(
             }
 
         BoxWithConstraints(modifier = modifier) {
+            // [V195·长句完整显示] 焦点行的高度不再按「是否超过 16 字」粗估：用 TextMeasurer
+            // 以实际可用宽度量出原文+译文换行后的真实高度，contentPadding 据此居中，
+            // 长句换 3~5 行也能把当前句准确放在视口中心（旧实现固定 2 行 + 省略号）。
+            val density = LocalDensity.current
+            val textMeasurer = rememberTextMeasurer()
+            val primaryStyleForMeasure = PlaybackLyricsPrimaryStyle
+            val secondaryStyleForMeasure = PlaybackLyricsSecondaryStyle
+            val focusLine = renderModel.lines.getOrNull(renderModel.focusIndex)
+            val availableWidthPx =
+                with(density) { maxWidth.roundToPx() } -
+                    with(density) { PlaybackLyricsHorizontalPadding.roundToPx() } * 2
+            val focusBlockHeightPx =
+                remember(focusLine, availableWidthPx, density, primaryStyleForMeasure, secondaryStyleForMeasure) {
+                    if (focusLine == null || availableWidthPx <= 0) {
+                        with(density) { PlaybackLyricsRowHeight.roundToPx() }
+                    } else {
+                        val primaryHeight =
+                            textMeasurer.measure(
+                                text = AnnotatedString(focusLine.text),
+                                style = primaryStyleForMeasure,
+                                constraints = Constraints(maxWidth = availableWidthPx),
+                            ).size.height
+                        val translationHeight =
+                            focusLine.translation?.takeIf { it.isNotBlank() }?.let { tr ->
+                                textMeasurer.measure(
+                                    text = AnnotatedString(tr),
+                                    style =
+                                        secondaryStyleForMeasure.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                    constraints = Constraints(maxWidth = availableWidthPx),
+                                ).size.height + with(density) { 2.dp.roundToPx() }
+                            } ?: 0
+                        primaryHeight + translationHeight
+                    }
+                }
             val centerPadding =
-                remember(maxHeight, renderModel) {
-                    val focusRowHeight =
-                        renderModel.lines.getOrNull(renderModel.focusIndex)?.rowHeight()
-                            ?: PlaybackLyricsRowHeight
-                    ((maxHeight - focusRowHeight) / 2f).coerceAtLeast(0.dp)
+                remember(maxHeight, focusBlockHeightPx) {
+                    ((maxHeight - with(density) { focusBlockHeightPx.toDp() }) / 2f)
+                        .coerceAtLeast(0.dp)
                 }
             val visualCenterIndex by
                 remember(listState, renderModel) {
@@ -345,7 +383,7 @@ internal fun PlaybackLyricsOverlay(
                             PlaybackLyricsSecondaryStyle
                         }
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(line.rowHeight()),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = line.minRowHeight()),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (line.text.isNotBlank()) {
@@ -392,8 +430,9 @@ private fun PlaybackLyricsLineText(
         Text(
             text = text,
             style = style,
-            maxLines = 2,                              // [V185] 长句自动换行
-            overflow = TextOverflow.Ellipsis,
+            // [V195] 长句完整换行，绝不省略；行高由内容撑开（heightIn 最小行高对齐节奏）。
+            maxLines = Int.MAX_VALUE,
+            overflow = TextOverflow.Clip,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -407,8 +446,8 @@ private fun PlaybackLyricsLineText(
                         fontWeight = FontWeight.Normal,
                         color = PlaybackLyricsSecondaryStyle.color.copy(alpha = style.color.alpha),
                     ),
-                maxLines = 2,                          // [V185] 译文同样允许换行
-                overflow = TextOverflow.Ellipsis,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
@@ -416,9 +455,9 @@ private fun PlaybackLyricsLineText(
     }
 }
 
-private fun PlaybackLyricsLineRenderModel.rowHeight(): Dp {
-    // [V185] 估算行高时要考虑自动换行：超过约 16 个全角字符的句子按双行算，
-    // 否则长句换行后会把下面几句顶掉、居中高亮也会偏。
+private fun PlaybackLyricsLineRenderModel.minRowHeight(): Dp {
+    // [V195] 这里只给**最小**行高（保证短句节奏一致）；实际高度由文本换行撑开，
+    // 焦点行居中改用 TextMeasurer 实测高度，不再依赖这个估算。
     val longLine = text.length > 16
     val primaryHeight = if (longLine) PlaybackLyricsWrappedRowHeight else PlaybackLyricsRowHeight
     return when {

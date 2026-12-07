@@ -90,6 +90,9 @@ class PluginSource(
                 loggedIn = logged,
                 nickname = user?.get("nickname")?.toString().orEmpty(),
                 avatarUrl = user?.get("avatar")?.toString(),
+                userId =
+                    (user?.get("id") ?: user?.get("userId") ?: user?.get("uid")
+                        ?: user?.get("mid"))?.toString().orEmpty(),
             ),
         )
     }
@@ -213,15 +216,37 @@ class PluginSource(
         return OnlineResult.Success(lines)
     }
 
-    private fun trackFrom(m: Map<*, *>): OnlineTrack = OnlineTrack(
-        id = m["id"]?.toString().orEmpty(),
-        title = m["title"]?.toString() ?: m["name"]?.toString().orEmpty(),
-        artist = m["artist"]?.toString() ?: m["subtitle"]?.toString().orEmpty(),
-        album = m["album"]?.toString().orEmpty(),
-        artworkUrl = m["artwork"]?.toString()?.takeIf { it.startsWith("http") },
-        durationMs = (m["duration"] as? Number)?.toLong() ?: 0L,
-        sourceId = sourceId,
-    )
+    private fun trackFrom(m: Map<*, *>): OnlineTrack {
+        // [V195·聚合搜索] 插件结果里若有音质/位深声明，转成 24/16 的粗标识；没有就留 0。
+        val qualityRaw =
+            (m["quality"] ?: m["qualitys"] ?: m["bitDepth"] ?: m["bit_depth"] ?: m["format"])
+                ?.toString()
+                ?.lowercase()
+                .orEmpty()
+        val explicitDepth = (m["bitDepth"] as? Number)?.toInt() ?: (m["bit_depth"] as? Number)?.toInt()
+        val hiRes =
+            qualityRaw.contains("hires") || qualityRaw.contains("master") ||
+                qualityRaw.contains("母带") || qualityRaw.contains("24bit")
+        val bitDepth =
+            when {
+                explicitDepth != null -> explicitDepth
+                hiRes -> 24
+                qualityRaw.contains("flac") || qualityRaw.contains("lossless") ||
+                    qualityRaw.contains("无损") -> 16
+                else -> 0
+            }
+        return OnlineTrack(
+            id = m["id"]?.toString().orEmpty(),
+            title = m["title"]?.toString() ?: m["name"]?.toString().orEmpty(),
+            artist = m["artist"]?.toString() ?: m["subtitle"]?.toString().orEmpty(),
+            album = m["album"]?.toString().orEmpty(),
+            artworkUrl = m["artwork"]?.toString()?.takeIf { it.startsWith("http") },
+            durationMs = (m["duration"] as? Number)?.toLong() ?: 0L,
+            sourceId = sourceId,
+            bitDepthHint = bitDepth,
+            hiRes = hiRes,
+        )
+    }
 
     private fun collectionFrom(m: Map<*, *>): OnlineCollection = OnlineCollection(
         id = m["id"]?.toString().orEmpty(),

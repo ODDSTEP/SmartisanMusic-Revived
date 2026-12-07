@@ -204,7 +204,9 @@ class BiliSource(private val context: Context) : OnlineSource {
                 OnlineCredentialStore.clear(context, CRED_KEY)
                 OnlineResult.Success(LoginState(false))
             } else {
-                OnlineResult.Success(LoginState(true, cred.nickname, cred.avatar))
+                OnlineResult.Success(
+                    LoginState(true, cred.nickname, cred.avatar, userId = cred.mid)
+                )
             }
         }
     }
@@ -231,7 +233,9 @@ class BiliSource(private val context: Context) : OnlineSource {
                     val data = j.optJSONObject("data") ?: JSONObject()
                     val mid = data.optLong("mid").toString()
                     saveCred(Cred(cookie, mid, data.optString("uname"), data.optString("face")))
-                    OnlineResult.Success(LoginState(true, data.optString("uname"), data.optString("face")))
+                    OnlineResult.Success(
+                        LoginState(true, data.optString("uname"), data.optString("face"), userId = mid)
+                    )
                 }
             }.getOrElse { OnlineResult.Error(it.message ?: "登录失败") }
             is OnlineResult.Error -> OnlineResult.Error(resp.reason)
@@ -290,7 +294,7 @@ class BiliSource(private val context: Context) : OnlineSource {
                             nick = nd.optString("uname"); face = nd.optString("face"); mid = nd.optLong("mid").toString()
                         }
                         saveCred(Cred(cookie, mid, nick, face))
-                        LoginState(true, nick, face)
+                        LoginState(true, nick, face, userId = mid)
                     } else LoginState(true)
                     OnlineResult.Success(QrCheckResult.Success(state))
                 }

@@ -302,6 +302,10 @@ DSP 音效     -> 设置项 R.string.audio_fx / PcmDsp(PCM 域，独占与非独
 不支持的音乐格式 -> ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED(3003) -> E/Player: error code=3003
 卡顿/切后台  -> ERROR_CODE_TIMEOUT(1003) / Player stuck playing with no progress -> State{fg=... buffering=... transcoding=...}
 唱针/进度条拖动 -> 大播放页唱针 seek 或 PlaybackTimeSeekBar -> State{op=进度条seek/唱针seek targetMs=...}
+==== V193 可观测性补强（grep "LayoutJitter" / "手势协程被取消"）====
+唱盘容器抖动 -> 16:9 矮屏唱盘宽绑 maxHeight、每帧微抖 1px -> tag=LayoutJitter：State{op=唱盘容器尺寸抖动开始/汇总 wPx hPx scale scaleRange frames}（首帧+静默汇总，不逐帧刷屏）
+点唱盘没反应根因 -> pointerInput key 变化取消手势协程、DOWN 后走不到抬手 -> tag=DiscTouch：DOWN trace=... + State{op=手势协程被取消（未完成） trace mode scale}；trace 与 DOWN 对齐，grep trace 串起一次手势
+trace（手势追踪号）-> 每次 DiscTouch DOWN 生成，DOWN 与"手势被取消"共用，用于确认这次按下有没有走完
 ==== 1.4.0 解码链路帧（tag=Decode，grep "Decode{" 串成时间线）====
 Decode{ stage=needsTranscode|route engine=official|direct|stream plan=SYSTEM_DIRECT|TRANSCODE_FLAC|STREAM_PCM ... }
   engine=official (B正式版) -> 常见格式原始Uri直读零缓存；冷门格式/USB独占回App自解码(ffmpeg→FLAC缓存)

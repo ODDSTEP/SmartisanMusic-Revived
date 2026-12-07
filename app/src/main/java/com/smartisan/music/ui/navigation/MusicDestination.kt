@@ -53,6 +53,17 @@ enum class MusicDestination(
         bottomIconRes = R.drawable.tabbar_folder_selector,
         overflowIconRes = R.drawable.morepage_folder_selector,
     ),
+    /**
+     * [V195·聚合搜索] 一级页面：聚合 App 内各在线源（不含哔哩哔哩）的搜索结果。
+     * 默认在「更多 → 页面」列表；用户可在导航编辑里钉到底栏，钉住后自动从「页面」列表消失
+     * （与风格/我喜欢的歌曲同一套 NavigationLayout 前缀机制）。
+     */
+    AggregateSearch(
+        route = "aggregate_search",
+        labelRes = R.string.tab_aggregate_search,
+        bottomIconRes = R.drawable.search_btn_selector,
+        overflowIconRes = R.drawable.search_btn_selector,
+    ),
     More(
         route = "more",
         labelRes = R.string.tab_more,

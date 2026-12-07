@@ -117,6 +117,21 @@ internal fun PlaybackVisualStage(
             onTurntableWidthChanged(turntableWidth)
         }
         val scale = turntableWidth.value / OriginalTurntableBaseWidthDp
+        // [V193·未雨绸缪] 布局抖动可观测性：6.3 的根因是"容器高度每帧微抖 1px → scale 跟着抖 →
+        // 手势协程被取消"，但此前日志只有 DiscTouch DOWN 里顺带记的 scale，抖动本身没有任何打点，
+        // 只能靠多次 DOWN 的 scale 值事后反推。这里在尺寸计算处直接监测：
+        //  · 连续小幅变化（≤4px 的 1~2px 抖动）计入一次突发，首帧打 State 详细现场；
+        //  · 突发静默 400ms 后打一条汇总（共抖 N 次 / 峰值幅度 / scale 区间），避免逐帧刷屏（护栏日志降噪）；
+        //  · 大幅变化（进页面/切页/转屏）视为正常重排，只重置不报抖动。
+        val jitterTracker = remember { TurntableJitterTracker() }
+        LaunchedEffect(maxWidth, maxHeight, turntableWidth) {
+            jitterTracker.observe(
+                widthPx = maxWidth.value,
+                heightPx = maxHeight.value,
+                scale = scale,
+                nowMs = android.os.SystemClock.elapsedRealtime(),
+            )
+        }
         val turntableHeight = turntableWidth * PlaybackTurntableHeightToWidthRatio
         val moreButtonMargin = 12.dp * scale
         val moreButtonTopMargin = 38.dp * scale
@@ -519,15 +534,23 @@ private fun PlaybackCoverPage(
                             // 触摸路径原本零打点，无法定位。这里在每次 DOWN 打一条：
                             // 尺寸(size)、点击位置、半径、判定模式、开关态——下次复测日志即可判定
                             // 是"点击没进来"还是"判定成打碟/唱针却没动作"。低频（仅按下时）不刷屏。
+                            val gestureTrace = AppLog.LastUserAction.record("DiscTouch.DOWN")
                             AppLog.i(
                                 "DiscTouch",
-                                "DOWN size=${size.width}x${size.height} center=(${center.x.toInt()},${center.y.toInt()}) " +
+                                "DOWN trace=$gestureTrace size=${size.width}x${size.height} " +
+                                    "center=(${center.x.toInt()},${center.y.toInt()}) " +
                                     "r=${radius.toInt()} pt=(${down.position.x.toInt()},${down.position.y.toInt()}) " +
                                     "mode=$dragMode scratchAvail=$scratchAvailable needleAvail=$needleSeekAvailable " +
                                     "scale=${"%.3f".format(latestScale)}",
                             )
 
-                            when (dragMode) {
+                            // [V193·未雨绸缪] 手势协程被取消是 6.3 的根因（pointerInput key 变化 →
+                            // awaitEachGesture 协程取消 → awaitPointerEvent 抛 CancellationException →
+                            // 三个分支都走不到正常结束）。此前 DOWN 有打点、取消零打点，只能靠"DOWN 之后
+                            // 没有 TAP/End"事后反推。这里显式捕获取消并打一条，trace 与 DOWN 对齐；
+                            // 捕获后必须重抛，否则破坏 Compose 的结构化并发取消语义。
+                            try {
+                                when (dragMode) {
                                 CoverDragMode.None -> {
                                     val initialPosition = down.position
                                     var finalPosition = initialPosition
@@ -857,6 +880,22 @@ private fun PlaybackCoverPage(
                                         latestNeedleSeekCancel()
                                     }
                                 }
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                // [V193] 手势被外部取消（key 变化/页面销毁）：决定性证据， correlates 到 DOWN 的 trace。
+                                // 常见诱因：pointerInput key 里的几何量抖动、页面重组、切歌重建。重抛保持取消语义。
+                                AppLog.state(
+                                    "DiscTouch",
+                                    "手势协程被取消（未完成）",
+                                    "PlaybackTurntableStage.awaitEachGesture",
+                                    mapOf(
+                                        "trace" to gestureTrace,
+                                        "mode" to dragMode.name,
+                                        "scale" to "%.4f".format(latestScale),
+                                        "reason" to (e.message ?: "-"),
+                                    ),
+                                )
+                                throw e
                             }
                         }
                     }
@@ -1168,4 +1207,97 @@ private fun scratchPixelFlingVelocityDegreesPerSecond(
         0f,
         ScratchVelocityMaxDegreesPerSecond,
     )
+}
+
+/**
+ * [V193] 唱盘容器尺寸抖动跟踪器（可观测性，非功能逻辑）。
+ *
+ * 背景：6.3「16:9 点唱盘全无反应」根因是容器高度每帧微抖 1px → scale 跟着抖 → pointerInput 的
+ * key 变化取消手势协程。此前日志只在 DiscTouch DOWN 顺带记 scale，抖动本身零打点，只能靠
+ * 多次 DOWN 事后反推。本类在尺寸计算处直接监测抖动并结构化落盘，供真机复测抓现行。
+ *
+ * 防刷屏（护栏·日志降噪）：连续小幅变化视为「一次抖动突发」，只在突发第一帧打一条 State 详细现场；
+ * 突发静默 400ms 后再打一条汇总（抖了几次/scale 区间/最大边变化）。observe 是 suspend，
+ * 每次新尺寸变化会取消上一次的静默等待协程（LaunchedEffect key 变化自动取消），天然实现去抖。
+ * 大幅变化（进页面/切页/旋转）判定为正常重排，重置计数且不打点。
+ */
+private class TurntableJitterTracker {
+    private var lastW = -1f
+    private var lastH = -1f
+    private var lastScale = -1f
+    private var burstCount = 0
+    private var burstScaleMin = Float.MAX_VALUE
+    private var burstScaleMax = Float.MIN_VALUE
+    private var burstMaxEdgeDelta = 0f
+    private var burstReported = false
+
+    suspend fun observe(widthPx: Float, heightPx: Float, scale: Float, nowMs: Long) {
+        if (lastW < 0f) { // 首次观测：只记基线
+            lastW = widthPx; lastH = heightPx; lastScale = scale
+            return
+        }
+        val dw = abs(widthPx - lastW)
+        val dh = abs(heightPx - lastH)
+        val small = dw <= JitterSmallDeltaPx && dh <= JitterSmallDeltaPx
+        val moved = dw > 0.01f || dh > 0.01f
+        if (!moved) {
+            lastW = widthPx; lastH = heightPx; lastScale = scale
+            return
+        }
+        if (small) {
+            burstCount++
+            burstScaleMin = minOf(burstScaleMin, scale)
+            burstScaleMax = maxOf(burstScaleMax, scale)
+            burstMaxEdgeDelta = maxOf(burstMaxEdgeDelta, dw, dh)
+            if (!burstReported) {
+                burstReported = true
+                AppLog.state(
+                    "LayoutJitter",
+                    "唱盘容器尺寸抖动开始",
+                    "PlaybackTurntableStage.BoxWithConstraints",
+                    mapOf(
+                        "wPx" to "%.1f".format(widthPx),
+                        "hPx" to "%.1f".format(heightPx),
+                        "dwPx" to "%.1f".format(dw),
+                        "dhPx" to "%.1f".format(dh),
+                        "scale" to "%.4f".format(scale),
+                        "t" to nowMs,
+                    ),
+                )
+            }
+            delay(JitterSilenceMs)
+            // 静默窗口内没有新的 observe（被取消则到不了这里）→ 汇总本次突发
+            if (burstCount > 1) {
+                AppLog.state(
+                    "LayoutJitter",
+                    "唱盘容器尺寸抖动汇总",
+                    "PlaybackTurntableStage.BoxWithConstraints",
+                    mapOf(
+                        "frames" to burstCount,
+                        "scaleRange" to "${"%.4f".format(burstScaleMin)}~${"%.4f".format(burstScaleMax)}",
+                        "maxEdgeDeltaPx" to "%.1f".format(burstMaxEdgeDelta),
+                        "silentMs" to JitterSilenceMs,
+                    ),
+                )
+            }
+            burstCount = 0
+            burstScaleMin = Float.MAX_VALUE
+            burstScaleMax = Float.MIN_VALUE
+            burstMaxEdgeDelta = 0f
+            burstReported = false
+        } else {
+            // 大幅重排（进页面/切页/转屏）：正常现象，只重置基线，不打抖动点。
+            burstCount = 0
+            burstReported = false
+            burstScaleMin = Float.MAX_VALUE
+            burstScaleMax = Float.MIN_VALUE
+            burstMaxEdgeDelta = 0f
+        }
+        lastW = widthPx; lastH = heightPx; lastScale = scale
+    }
+
+    companion object {
+        private const val JitterSmallDeltaPx = 4f // ≤4px 视为微抖（实测 1px 抖动）
+        private const val JitterSilenceMs = 400L // 静默窗口：窗口内无新变化才汇总
+    }
 }

@@ -229,6 +229,11 @@ internal fun MusicTabContent(
                     onRemoveFavoriteMediaIds = onRemoveFavoriteMediaIds,
                     modifier = activePageModifier,
                 )
+            MusicDestination.AggregateSearch ->
+                com.smartisan.music.online.ui.AggregateSearchPage(
+                    active = true,
+                    modifier = activePageModifier,
+                )
             MusicDestination.Folder ->
                 FolderPage(
                     active = true,

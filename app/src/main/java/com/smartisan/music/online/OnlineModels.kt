@@ -30,6 +30,13 @@ data class OnlineTrack(
     /** [V169] 流 MIME（如 audio/mp4 / audio/flac）。用于判断能否直接交 Media3 流播：
      * m4a/mp4(AAC) 由 Media3 渐进式解析器直接吃 http 流；flac 容器保守走缓存下载路径。 */
     val streamMime: String = "",
+    /**
+     * [V195·聚合搜索] 粗略位深提示：0=未知、16=CD 级、24=高解析。
+     * 只用于列表上的粗略标识，不是精确音频参数；拿不到就保持 0（界面不显示），禁止猜。
+     */
+    val bitDepthHint: Int = 0,
+    /** [V195·聚合搜索] 是否明确为 Hi-Res/母带级（列表金色徽章）；只有源明确声明时才置 true。 */
+    val hiRes: Boolean = false,
 )
 
 /** 在线歌单/收藏夹/专辑（统一为"曲目集合"）。 */
@@ -82,6 +89,11 @@ data class LoginState(
     val loggedIn: Boolean,
     val nickname: String = "",
     val avatarUrl: String? = null,
+    /**
+     * [V193·账号信息弹窗] 平台账号 ID（B站 mid / 网易云 uid / 插件用户 id）。
+     * 各源登录时已持有，这里透出给顶栏头像弹窗展示；拿不到的源留空，弹窗自动隐藏该行。
+     */
+    val userId: String = "",
 )
 
 /** 扫码登录会话（二维码内容 + 轮询 key）。 */
