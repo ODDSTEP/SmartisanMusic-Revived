@@ -76,12 +76,14 @@ internal fun PlaylistRootPage(
                 Row(
                     Modifier.fillMaxWidth()
                         .height(60.dp)
-                        // [V172·编辑态背景消失] 旧写法把整行 alpha 压到 0.35，白条跟着变透明
-                        // （露出纹理=看起来"背景没了"）。改为：背景换成按压态灰 9-patch，
-                        // 只让加号/文字置灰，白条本身仍然是完整不透明的一块。
+                        // [V187·编辑态置灰] 用户明确：编辑模式下「新建播放列表」应置灰，
+                        // 不该变蓝。V172 把编辑态背景换成 list_item_pressed（实测蓝色 94,136,235），
+                        // 整行就变蓝了。选 A：保持白底（list_item_normal），只让加号/文字 alpha=0.35 置灰
+                        // （见下方 Image/Text 的 graphicsLayer），与本地其他置灰按键观感一致。
+                        // 非编辑态仍用 list_header_selector（按压反馈保留）。
                         .smartisanPainterBackground(
                             rememberSmartisanDrawablePainter(
-                                if (editMode) R.drawable.list_item_pressed
+                                if (editMode) R.drawable.list_item_normal
                                 else R.drawable.list_header_selector,
                                 pressed = pressed,
                             )
