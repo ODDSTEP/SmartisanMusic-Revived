@@ -35,6 +35,8 @@ Thumbs.db
 AGENTS.md
 
 # 内部文档只在本地资料中心，不进公开仓库
+# 整个交接文档目录（含台账/理解记忆/数据存档/可视化报告）一律不进公开仓库
+/交接文档/
 /EVOLUTION.md
 /docs/compose-migration.md
 /docs/ui-architecture.md

@@ -131,8 +131,10 @@
     <string name="action_collect_song">Favorite song</string>
     <string name="player_more_actions">More actions</string>
     <string name="player_more_as_lyrics">Set lyrics</string>
-    <string name="more_icon_as_lyrics_title">Turntable key opens lyrics</string>
+    <string name="more_icon_as_lyrics_title">More key becomes lyrics key</string>
     <string name="more_icon_as_lyrics_summary">When on, the top-left More key on the turntable becomes a Set-lyrics icon that opens lyrics management directly, instead of the action menu</string>
+    <string name="more_icon_as_lyrics_desc_on">On: on the lyrics page, the top-left More key becomes a Set-lyrics icon; tap it to open lyrics management directly instead of the action menu.</string>
+    <string name="more_icon_as_lyrics_desc_off">Off: the More key stays as-is and opens the action menu when tapped (default).</string>
     <!-- V166 sponsor channels -->
     <string name="sponsor_title">Support the Developer</string>
     <string name="sponsor_intro">Chuizi Music was built from scratch, with every detail polished again and again. No ads and high development cost — if this app helps you, treat the developer to a coffee. Your support keeps the project alive.</string>
@@ -373,7 +375,8 @@
     <string name="app_icon_change_failed">Unable to change the app icon. Please try again later.</string>
     <string name="app_icon_option_description">%1$s, %2$s</string>
     <string name="log_record_enabled">Record run logs</string>
-    <string name="log_record_summary">On by default. Turning it off stops writing log files to save space; turn it back on before reporting an issue.</string>
+    <string name="log_record_desc_on">On: Run logs are being recorded (on by default). You can export the full log when reporting an issue for easier diagnosis; logs use a small amount of storage.</string>
+    <string name="log_record_desc_off">Off: No log files are written and logcat output stops, saving space and reducing privacy traces. Note: with logging off you cannot provide logs when reporting an issue — turn it back on first.</string>
     <string name="sponsor_hide_forever">Don\'t show this page again</string>
     <string name="sponsor_hide_confirm">The Support developer entry will be hidden from Settings and will not come back. Close it?</string>
     <string name="contact_developer">Contact developer</string>

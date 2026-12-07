@@ -1008,9 +1008,14 @@ fun PlaybackScreen(
             remember(maxWidth, maxHeight) {
                 mutableStateOf<Dp?>(null)
             }
-        val bottomControlsMinimumWidth = PlaybackBottomControlsMinimumWidth.coerceAtMost(maxWidth)
-        val bottomControlsWidth =
-            turntableWidth?.coerceIn(bottomControlsMinimumWidth, maxWidth) ?: maxWidth
+        // [V191·矮屏自适应·治本] 底部控制区宽度与唱盘宽度【解耦】，恒用满宽 maxWidth。
+        // 旧实现 bottomControlsWidth = turntableWidth.coerceIn(minWidth, maxWidth)：
+        // 16:9 矮屏上唱盘被高度压到 scale≈0.69，底部播放按钮/音量条跟着缩到 0.69，
+        // 触控目标跌破 48dp、音量条端点比进度条内缩（破坏 G-39 端点对齐）——即用户说的
+        // "很多元素都给缩小了"。唱盘受物理高度约束放不大，但底部控件位于 weight 区之外、
+        // 独占固定高度，放大它不挤压唱盘。用满宽后：20:9 不变（原就满宽）、各矮屏比例
+        // (16:9/16:10/4:3/横屏) 按钮恒为基准尺寸、音量条端点恒与进度条对齐。分辨率无关。
+        val bottomControlsWidth = maxWidth
         val turntableEntranceProgress =
             playbackEntranceProgress(
                 timeMillis = entranceTimeMillis.value,
@@ -1200,10 +1205,13 @@ fun PlaybackScreen(
                                 needleParkedOutside = false,
                             )
                         if (resumePlaybackAfterDrag) {
-                            // [1.4.24·R39] 先记恢复意图再暂停：拖完之后一定会恢复，
-                            // 万一那次 play() 被转码/seek 冲掉，READY 时会补落。
-                            pendingResumePlay = true
-                            pendingResumePlayAtMs = SystemClock.elapsedRealtime()
+                            // [V190·恢复上游打碟语义] 打碟开始只暂停，绝不设 pendingResumePlay：
+                            // 该意图专供「打碟结束后恢复」（见 finishDiscScratch）。若在这里设，
+                            // pause 后的第一个 STATE_READY 事件会被 onEvents 的补落逻辑消费，
+                            // 立刻 play() 回去 —— 表现为「按住唱盘歌还在播、进度偷偷走到1:50、
+                            // 松手 seek 回锚点1:00 回退」。上游 Mangi-11/SmartisanMusic-Revived
+                            // 的 onDiscScratchStart 只有 controller?.pause()，无此意图。
+                            // 不碰 state.isPlaying，播放键保持播放态（真实唱盘手感）。
                             PlaybackIntentAudit.pause(controller, "大播放页·开始旋转唱片打碟")?.pause()
                         }
                         controller?.setScratchSeekModeEnabled(true)

@@ -129,7 +129,8 @@ internal fun PlaybackVisualStage(
             modifier =
                 Modifier.width(turntableWidth)
                     .offset(y = PlaybackVisualStageAnchorOffsetY)
-                    .height(turntableWidth * PlaybackVisualStageHeightToWidthRatio)
+                    // [V191] 视觉组高度与宽度计算用同一个自适应高度比，确保测量=绘制、不溢出。
+                    .height(turntableWidth * playbackVisualStageHeightRatio(maxHeight.value))
         ) {
             PressedDrawableButton(
                 // [V167] 用户明确要求：只有「大播放页正在查看歌词」时，三点键才变歌词键；
@@ -270,15 +271,35 @@ private fun playbackVisualStageWidth(maxWidth: Dp, maxHeight: Dp): Dp {
     // 计算宽度前预留 offset 高度：唱盘高度 + offset ≤ 可用高度，任何屏高都不溢出。
     // 宽屏上宽度仍由 maxWidth 决定，此改动无影响（只有矮屏才缩短高度绑定宽度）。
     val usableHeight = (maxHeight - PlaybackVisualStageAnchorOffsetY).coerceAtLeast(0.dp)
-    val heightBoundWidth = usableHeight.value / PlaybackVisualStageHeightToWidthRatio
+    // [V191·矮屏自适应·治本] 高度比改为随可用高度自适应：宽屏保持原 1.135（观感不变），
+    // 矮屏收紧唱盘视觉组的额外留白（52dp→最低34dp），把空间让给唱盘本体，
+    // 使 16:9/16:10/4:3 上唱盘尽量大。唱盘本体高度、唱针绘制范围都不变，只压留白。
+    val heightBoundWidth = usableHeight.value / playbackVisualStageHeightRatio(maxHeight.value)
     val width =
         minOf(maxWidth.value, heightBoundWidth).takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
     return width.dp
 }
 
+// 唱盘本体高度/宽度固定（近正方形）。
 private const val PlaybackTurntableHeightToWidthRatio = 356.5938f / OriginalTurntableBaseWidthDp
-private const val PlaybackVisualStageHeightToWidthRatio =
-    (356.5938f + 52f) / OriginalTurntableBaseWidthDp
+// [V191] 唱盘视觉组的额外留白（给 more 键/唱针投影/呼吸空间）：
+// 宽屏用满额 52dp（=本项目宽屏原观感，实测 20:9 观感不变），矮屏收紧到最低 34dp，
+// 中间按可用高度线性插值。注意：本适配只以本项目实测与用户确认为准，不以任何外部仓库为标杆。
+private const val PlaybackVisualStageExtraHeightBaseDp = 52f
+private const val PlaybackVisualStageExtraHeightMinDp = 34f
+private const val PlaybackVisualStageFullReserveHeightDp = 520f
+private const val PlaybackVisualStageTightReserveHeightDp = 300f
+
+private fun playbackVisualStageHeightRatio(maxHeightDp: Float): Float {
+    val t =
+        ((maxHeightDp - PlaybackVisualStageTightReserveHeightDp) /
+            (PlaybackVisualStageFullReserveHeightDp - PlaybackVisualStageTightReserveHeightDp))
+            .coerceIn(0f, 1f)
+    val extra =
+        PlaybackVisualStageExtraHeightMinDp +
+            (PlaybackVisualStageExtraHeightBaseDp - PlaybackVisualStageExtraHeightMinDp) * t
+    return (356.5938f + extra) / OriginalTurntableBaseWidthDp
+}
 
 private fun playbackVisualPageTransform(enteringLyrics: Boolean): ContentTransform {
     val enterOffsetDirection = if (enteringLyrics) 1 else -1
@@ -419,6 +440,14 @@ private fun PlaybackCoverPage(
     val needleRotation = needleAnimatable.value
     val density = LocalDensity.current
     val densityPxPerDp = density.density
+    // [V189·6.3 16:9 唱盘触摸全无反应·根治] 几何量绝不进 pointerInput 的 key。
+    // 16:9 矮屏唱盘宽度绑 maxHeight，大播放页高度每帧微抖 1dp → scale 在 0.749/0.750
+    // 间反复跳；旧代码把 scale/densityPxPerDp 塞进 key，key 一变就取消正在进行的
+    // awaitEachGesture 协程，DOWN 打点进来了却永远走不到抬手判定与 scratch/切歌词。
+    // 20:9 屏宽度绑稳定的 maxWidth、scale 不抖，所以正常。改用 rememberUpdatedState
+    // 在手势内部读最新值，key 只留语义开关——此修法与分辨率无关，16:10/4:3/平板横屏通吃。
+    val latestDensityPxPerDp by rememberUpdatedState(densityPxPerDp)
+    val latestScale by rememberUpdatedState(scale)
     var discSize by remember { mutableStateOf(IntSize.Zero) }
     val latestDiscSize by rememberUpdatedState(discSize)
     val latestVisualPageToggle by rememberUpdatedState(onVisualPageToggle)
@@ -460,7 +489,8 @@ private fun PlaybackCoverPage(
                 Modifier.matchParentSize()
                     .onSizeChanged { discSize = it }
                     .zIndex(3f)
-                    .pointerInput(scratchAvailable, needleSeekAvailable, densityPxPerDp, scale) {
+                    // [V189·根治] key 只留语义开关，绝不放会随布局微抖的几何量。
+                    .pointerInput(scratchAvailable, needleSeekAvailable) {
                         val tapTouchSlop = viewConfiguration.touchSlop
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -472,8 +502,8 @@ private fun PlaybackCoverPage(
                                     isWithinNeedleSeekRegion(
                                         point = down.position,
                                         containerSize = size,
-                                        densityPxPerDp = densityPxPerDp,
-                                        turntableScale = scale,
+                                        densityPxPerDp = latestDensityPxPerDp,
+                                        turntableScale = latestScale,
                                         rotationDegrees = latestNeedleRotation,
                                     )
                             val withinScratchRegion =
@@ -494,7 +524,7 @@ private fun PlaybackCoverPage(
                                 "DOWN size=${size.width}x${size.height} center=(${center.x.toInt()},${center.y.toInt()}) " +
                                     "r=${radius.toInt()} pt=(${down.position.x.toInt()},${down.position.y.toInt()}) " +
                                     "mode=$dragMode scratchAvail=$scratchAvailable needleAvail=$needleSeekAvailable " +
-                                    "scale=${"%.3f".format(scale)}",
+                                    "scale=${"%.3f".format(latestScale)}",
                             )
 
                             when (dragMode) {
@@ -687,8 +717,8 @@ private fun PlaybackCoverPage(
                                     var needlePivot =
                                         playbackNeedleGeometry(
                                                 containerSize = size,
-                                                densityPxPerDp = densityPxPerDp,
-                                                turntableScale = scale,
+                                                densityPxPerDp = latestDensityPxPerDp,
+                                                turntableScale = latestScale,
                                                 rotationDegrees = needleRotationDegrees,
                                             )
                                             .pivot
@@ -698,7 +728,7 @@ private fun PlaybackCoverPage(
                                     var needleSeekStarted = false
                                     var cancelled = true
                                     val outsideActivationDistancePx =
-                                        NeedleSeekOutsideActivationDistanceDp * densityPxPerDp
+                                        NeedleSeekOutsideActivationDistanceDp * latestDensityPxPerDp
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change =
@@ -771,8 +801,8 @@ private fun PlaybackCoverPage(
                                             needlePivot =
                                                 playbackNeedleGeometry(
                                                         containerSize = size,
-                                                        densityPxPerDp = densityPxPerDp,
-                                                        turntableScale = scale,
+                                                        densityPxPerDp = latestDensityPxPerDp,
+                                                        turntableScale = latestScale,
                                                         rotationDegrees =
                                                             candidateNeedleRotationDegrees,
                                                     )

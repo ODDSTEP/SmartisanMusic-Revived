@@ -317,8 +317,9 @@ internal fun SettingsRootPage(
                 RowShape.Middle,
                 onHidePlayerAxisEnabledChange,
             )
-            // [V166] 唱盘左上键直开「设置歌词」：图标换歌词样式、点击直开歌词管理弹层。
-            SettingsSwitchRow(
+            // [V189] 更多键直开歌词：图标换歌词样式、点击直开歌词管理弹层。
+            // 去掉行内灰字说明，改成与「不播放 DSD」同款的开关弹窗说明（开/关各一段）。
+            SettingsSwitchDialogRow(
                 R.string.more_icon_as_lyrics_title,
                 playbackSettings.moreIconAsLyricsEnabled,
                 RowShape.Middle,
@@ -327,7 +328,8 @@ internal fun SettingsRootPage(
                         playbackStore?.setMoreIconAsLyricsEnabled(enabled)
                     }
                 },
-                summary = stringResource(R.string.more_icon_as_lyrics_summary),
+                descOn = R.string.more_icon_as_lyrics_desc_on,
+                descOff = R.string.more_icon_as_lyrics_desc_off,
             )
             SettingsSwitchRow(
                 R.string.popcorn_sound,
@@ -936,7 +938,7 @@ internal fun SettingsRootPage(
                     }.getOrDefault(true)
                 }
             }
-            SettingsSwitchRow(
+            SettingsSwitchDialogRow(
                 R.string.log_record_enabled,
                 logEnabled,
                 RowShape.Top,
@@ -947,7 +949,8 @@ internal fun SettingsRootPage(
                         com.smartisan.music.diagnostics.AppLog.enabled = on
                     }
                 },
-                summary = stringResource(R.string.log_record_summary),
+                descOn = R.string.log_record_desc_on,
+                descOff = R.string.log_record_desc_off,
             )
             SettingsValueRow(
                 R.string.export_logs,

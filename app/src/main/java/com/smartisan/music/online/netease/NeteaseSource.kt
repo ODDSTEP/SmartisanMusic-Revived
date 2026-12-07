@@ -109,11 +109,25 @@ class NeteaseSource(private val context: Context) : OnlineSource {
 
     private fun parseNetease(body: String): OnlineResult<JSONObject> = runCatching {
         val j = JSONObject(body)
-        val code = j.optInt("code", j.optInt("code", 200))
+        val code = j.optInt("code", 200)
         // 网易成功常见 code=200，扫码轮询用 801/802/803/800（由调用方单独处理）
-        if (code !in listOf(200, 801, 802, 803, 800) && code < 0) {
-            OnlineResult.Error("网易云错误 $code: ${j.optString("msg", j.optString("message", ""))}")
-        } else OnlineResult.Success(j)
+        when (code) {
+            in listOf(200, 801, 802, 803, 800) -> OnlineResult.Success(j)
+            // [V189·网易云治本] -460/-462 是风控人机验证（data.verifyUrl=st.music.163.com/encrypt-pages）。
+            // 旧实现把所有负数笼统报"网易云错误 -462: ..."，上层又只留"无播放数据"，真实码丢失。
+            // 控制变量实测（本沙箱）：EAPI/WEAPI/换path/加NMTID/换头全部 -462，连搜索接口也是
+            // ——出口IP被全局风控、需人机验证，纯 JVM 无法也不应自动破解。如实透传，给用户可操作提示。
+            -460, -462 -> {
+                val detail = j.optJSONObject("data")
+                val verifyType = detail?.optInt("verifyType", -1) ?: -1
+                val msg = j.optString("msg", j.optString("message", ""))
+                AppLog.w(TAG, "网易云风控 code=$code verifyType=$verifyType msg=$msg")
+                OnlineResult.Error("网易云风控拦截（$code）：请在网易云完成验证或换网络/登录后重试")
+            }
+            else -> if (code < 0) {
+                OnlineResult.Error("网易云错误 $code: ${j.optString("msg", j.optString("message", ""))}")
+            } else OnlineResult.Success(j) // 正码（如二维码 802/803 的变体）交调用方处理
+        }
     }.getOrElse { OnlineResult.Error("解析失败: ${it.message}") }
 
     // ---- 登录 ----
@@ -326,15 +340,29 @@ class NeteaseSource(private val context: Context) : OnlineSource {
             put("level", "exhigh") // 极高音质，实际取决于账号权益
             put("encodeType", "mp3")
         }
-        val data = when (val r = eapi(
+        val resp = when (val r = eapi(
             "/api/song/enhance/player/url/v1",
             payload,
         )) {
-            is OnlineResult.Success -> r.data.optJSONArray("data")
+            is OnlineResult.Success -> r.data
             is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
-        } ?: return@withContext OnlineResult.Error("无播放数据")
+        }
+        // [V189·网易云可观测] 旧代码 r.data.optJSONArray("data") 为 null 就报"无播放数据"，
+        // 真机日志只剩这五个字，风控 -462/码异常全被吞掉。这里打点真实 code + data 结构，
+        // 下次复测日志即可一眼判定是风控、无版权还是返回体变形。
+        val topCode = resp.optInt("code", -999)
+        val dataArr = resp.optJSONArray("data")
+        val firstCode = dataArr?.optJSONObject(0)?.optInt("code", -999) ?: -999
+        AppLog.i(TAG, "stream响应 ids=${track.id} topCode=$topCode dataNull=${dataArr == null} " +
+            "len=${dataArr?.length() ?: 0} firstCode=$firstCode msg=${resp.optString("msg", resp.optString("message", ""))}")
+        val data = dataArr ?: return@withContext OnlineResult.Error(
+            "无播放数据（code=$topCode，若需验证请在网易云完成或换网络/登录）"
+        )
         val song = data.optJSONObject(0) ?: return@withContext OnlineResult.Error("无该歌曲播放信息")
         val code = song.optInt("code", 200)
+        if (code == -460 || code == -462) {
+            return@withContext OnlineResult.Error("网易云风控拦截（$code）：请在网易云完成验证或换网络/登录后重试")
+        }
         if (code != 200) return@withContext OnlineResult.Error("该歌曲不可播放（code=$code，可能需会员或无版权）")
         val url = song.optString("url")
         if (url.isEmpty()) return@withContext OnlineResult.Error("无播放直链（可能需会员或无版权）")

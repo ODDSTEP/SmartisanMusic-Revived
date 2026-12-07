@@ -26,14 +26,31 @@ fi
 # [1.4.35·签名校验闸门] 1.4.33 曾把 app-debug.apk 塞进交付包（debug 签名 CN=Android Debug），
 # 用户覆盖安装报冲突、只能卸载重装。这里出包前强制校验签名：必须是正式证书 Chuizi Music，
 # 绝不能是 debug；签名不符直接中止，杜绝再次发错包。
-APKSIGNER="/opt/android-sdk/build-tools/36.0.0/apksigner"
-if [[ ! -x "$APKSIGNER" ]]; then
+# [V188·换机加固] 旧版写死 build-tools/36.0.0/apksigner，换机若没装 36 且 apksigner 不在 PATH
+# （容器里通常不在），直接 exit 1 出不了包。改为自动探测：
+#   ① ANDROID_HOME/ANDROID_SDK_ROOT/local.properties 的 sdk.dir 下所有 build-tools/*/apksigner，
+#      按版本号倒序取最新可用；② 再退回 PATH 里的 apksigner。任意版本(35/36/37…)都能用。
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [[ -z "$SDK_ROOT" && -f local.properties ]]; then
+  SDK_ROOT="$(grep -E '^sdk.dir=' local.properties | head -1 | cut -d= -f2-)"
+fi
+[[ -z "$SDK_ROOT" ]] && SDK_ROOT="/opt/android-sdk"
+APKSIGNER=""
+if [[ -d "$SDK_ROOT/build-tools" ]]; then
+  APKSIGNER="$(
+    for d in "$SDK_ROOT"/build-tools/*/apksigner; do
+      [[ -x "$d" ]] && echo "$d"
+    done | sort -Vr | head -1
+  )"
+fi
+if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
   APKSIGNER="$(command -v apksigner || true)"
 fi
 if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
-  echo "错误：找不到 apksigner，无法校验签名，中止出包" >&2
+  echo "错误：找不到 apksigner（已查 $SDK_ROOT/build-tools/* 与 PATH），无法校验签名，中止出包" >&2
   exit 1
 fi
+echo "apksigner: $APKSIGNER"
 CERT_INFO="$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)"
 echo "===签名校验==="
 echo "$CERT_INFO" | grep -iE 'Signer|SHA-256|DN' | head -6

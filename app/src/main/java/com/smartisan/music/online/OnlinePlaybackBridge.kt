@@ -200,8 +200,11 @@ object OnlinePlaybackBridge {
             restPrepared.forEach { p -> p.item?.let { add(it) } }
         }
         if (items.isEmpty()) {
-            // 整批都失败才报错，且给出可操作提示（登录 Cookie / 换网络 / 换首）。
-            return OnlineResult.Error("「${target.title}」及其余曲目均取流失败（B站 CDN 403/不可达），可登录 Cookie 或换网络后重试")
+            // [V189·治标] 旧文案写死"B站 CDN 403/不可达"，网易云/酷狗/Apple 等源失败时也弹这句，
+            // 用户看到的原因与实际源完全对不上（用户原话反馈过）。改成不绑定具体源的通用可操作提示，
+            // 真实失败原因已由各源 stream() 打点到日志（grep `reason=` / `stream响应`）。
+            val srcName = request.source.displayName
+            return OnlineResult.Error("「${target.title}」及「$srcName」其余曲目均取流失败，可换网络、登录 Cookie 或换首重试")
         }
         AppLog.state("OnlineBridge", "在线入队-取流汇总", "OnlinePlaybackBridge", mapOf(
             "src" to request.source.sourceId, "请求" to request.tracks.size, "成功" to items.size,

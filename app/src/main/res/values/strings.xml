@@ -126,8 +126,10 @@
     <string name="action_collect_song">喜欢这首歌</string>
     <string name="player_more_actions">更多操作</string>
     <string name="player_more_as_lyrics">设置歌词</string>
-    <string name="more_icon_as_lyrics_title">唱盘键直开设置歌词</string>
+    <string name="more_icon_as_lyrics_title">更多键改为歌词键</string>
     <string name="more_icon_as_lyrics_summary">开启后，播放页唱盘左上角的「更多」键变为「设置歌词」图标，点击直接管理歌词，不再弹出选择操作菜单</string>
+    <string name="more_icon_as_lyrics_desc_on">已开启：在歌词页，播放页左上角的「更多」键变成「设置歌词」图标，点它直接打开歌词管理，不再弹出操作菜单。</string>
+    <string name="more_icon_as_lyrics_desc_off">已关闭：左上角「更多」键保持原样，点击弹出操作菜单（默认行为）。</string>
     <!-- V166 赞助渠道 -->
     <string name="sponsor_title">支持开发者</string>
     <string name="sponsor_intro">锤子音乐从零做起，每一处细节都反复打磨。开发成本高、没有广告，如果这软件帮到了你，欢迎请开发者喝杯咖啡——你的支持是继续维护的最大动力。</string>
@@ -486,8 +488,8 @@
     <string name="update_allow_unknown_source">去授权安装权限</string>
     <string name="update_permission_needed">请先在设置中允许本应用安装未知应用</string>
     <string name="update_open_releases">查看全部版本</string>
-    <string name="update_browser_download">用浏览器下载（推荐）</string>
-    <string name="update_browser_download_summary">打开 GitHub 直链，系统下载更稳</string>
+    <string name="update_browser_download">用浏览器下载</string>
+    <string name="update_browser_download_summary">打开GitHub直链</string>
 
     <!-- [在线音乐] 入口与平台 -->
     <string name="online_music">在线音乐</string>
@@ -507,7 +509,8 @@
     <string name="online_search_in_collection">搜索本收藏夹</string>
 
     <string name="log_record_enabled">记录运行日志</string>
-    <string name="log_record_summary">默认开启。关闭后不再写入日志文件，可省空间；需要反馈问题时请先打开</string>
+    <string name="log_record_desc_on">已开启：正在记录运行日志（默认开启）。反馈问题时可导出完整日志，方便定位故障；日志会占用少量存储空间。</string>
+    <string name="log_record_desc_off">已关闭：不再写入日志文件，也不再输出 logcat，可节省空间、减少隐私痕迹。注意：关闭后反馈问题将无法提供日志，需要反馈时请先打开。</string>
     <string name="sponsor_hide_forever">不再显示这个页面</string>
     <string name="sponsor_hide_confirm">关闭后「支持开发者」入口会从设置里隐藏，以后不会再出现。确定关闭吗？</string>
     <string name="contact_developer">联系开发者</string>
