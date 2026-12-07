@@ -821,20 +821,12 @@ fun PlaybackScreen(
     val currentMediaItem = state.mediaItem
     val currentMediaId = currentMediaItem?.mediaId
     val currentIsExternalAudio = currentMediaItem?.isExternalAudioLaunchItem() == true
-    // [V172] 在线曲目：切歌后同步点赞状态（喜欢/取消喜欢按键文案与红心）
-    LaunchedEffect(currentMediaId) {
-        onlineLiked = false
-        val id = currentMediaId ?: return@LaunchedEffect
-        if (!com.smartisan.music.online.OnlinePlaybackBridge.isOnline(id)) return@LaunchedEffect
-        val item = currentMediaItem ?: return@LaunchedEffect
-        val track = com.smartisan.music.online.OnlinePlaybackBridge.trackFromMediaItem(item)
-            ?: return@LaunchedEffect
-        val source = com.smartisan.music.online.SourceRegistry.get(track.sourceId)
-            ?: return@LaunchedEffect
-        when (val r = source.likeState(track)) {
-            is com.smartisan.music.online.OnlineResult.Success -> onlineLiked = r.data
-            else -> onlineLiked = false
-        }
+    // [V187·在线喜欢本地化] 在线曲目的红心状态直接取本地收藏库 favoriteIds，
+    // 不再调 B站 source.likeState（那是平台侧收藏，与用户要的"本地标识"是两回事）。
+    // favoriteIds 是 State，切歌/本地库变化时自动重组，这里只需同步给菜单用的 onlineLiked。
+    LaunchedEffect(currentMediaId, favoriteIds) {
+        val id = currentMediaId
+        onlineLiked = !id.isNullOrBlank() && id in favoriteIds
     }
     val favoriteEnabled =
         !currentIsExternalAudio && !currentMediaId.isNullOrBlank() && currentMediaId in favoriteIds
@@ -1578,24 +1570,17 @@ fun PlaybackScreen(
                 }
             },
             onOnlineLikeToggle = {
+                // [V187·在线喜欢本地化] 用户明确：在线歌曲的喜欢/取消喜欢 = 本地标识，
+                // 和本地歌曲一样进「我喜欢的歌曲」，不与 B站 做任何数据交互。
+                // 旧实现调 source.setLike → B站 resource/deal → 取消喜欢回 -400「请求错误」。
+                // 现统一走本地 favoriteRepository.toggle(mediaId)，与通知栏爱心、菜单爱心同一条路。
                 showMorePanel = false
-                val item = state.mediaItem ?: return@PlaybackMoreActionOverlays
-                val track =
-                    com.smartisan.music.online.OnlinePlaybackBridge.trackFromMediaItem(item)
-                        ?: return@PlaybackMoreActionOverlays
-                val source =
-                    com.smartisan.music.online.SourceRegistry.get(track.sourceId)
-                        ?: return@PlaybackMoreActionOverlays
-                val target = !onlineLiked
+                val mediaId = currentMediaId
+                if (mediaId.isNullOrBlank()) return@PlaybackMoreActionOverlays
                 scope.launch {
-                    val msg = when (val r = source.setLike(track, target)) {
-                        is com.smartisan.music.online.OnlineResult.Success -> {
-                            onlineLiked = target
-                            if (target) "已喜欢" else "已取消喜欢"
-                        }
-                        is com.smartisan.music.online.OnlineResult.Error -> "操作失败：${r.reason}"
-                    }
-                    context.toastText(msg)
+                    val liked = favoriteRepository.toggle(mediaId)
+                    onlineLiked = liked
+                    context.toastText(if (liked) "已喜欢" else "已取消喜欢")
                 }
             },
         )
