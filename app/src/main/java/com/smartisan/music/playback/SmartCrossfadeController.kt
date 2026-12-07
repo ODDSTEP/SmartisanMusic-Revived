@@ -52,20 +52,35 @@ internal class SmartCrossfadeController(
      * 因此 crossfade 生效 = 开关开启 **且** shuffle 开启。顺序播放永远 gapless。
      * 返回 false 时调用方直接走原生切歌（零包络、零叠加）= gapless。
      */
-    private fun shouldCrossfade(player: Player, event: String): Boolean {
+    /**
+     * [V187·日志降噪] 进度 ticker 每 250ms 调本函数，旧实现每次都打决策日志 →
+     * 闲置播放时同一句 `XFD ev=autoEnd decision=gapless reason=switch-off` 每 250ms 一条，
+     * 占日志 58%、一天约 60MB，把真问题日志淹没。现在加 [logDecision] 开关：
+     * ticker 调用传 false 只取结果不打点；用户切歌/自动切歌等低频真实事件仍打点，
+     * 排障信息不丢、日志量骤降。
+     */
+    private fun shouldCrossfade(
+        player: Player,
+        event: String,
+        logDecision: Boolean = true,
+    ): Boolean {
         if (!SmartCrossfadeStore.currentEnabled()) {
-            AppLog.i("BassXfade", "XFD ev=$event decision=gapless reason=switch-off")
+            if (logDecision) AppLog.i("BassXfade", "XFD ev=$event decision=gapless reason=switch-off")
             return false
         }
         if (!player.shuffleModeEnabled) {
-            AppLog.i(
-                "BassXfade",
-                "XFD ev=$event decision=gapless reason=sequential(shuffle-off)" +
-                    " —— 顺序播放尊重歌曲自带淡入淡出/尾部静音，不叠加不淡化（1.4.42 方向B）",
-            )
+            if (logDecision) {
+                AppLog.i(
+                    "BassXfade",
+                    "XFD ev=$event decision=gapless reason=sequential(shuffle-off)" +
+                        " —— 顺序播放尊重歌曲自带淡入淡出/尾部静音，不叠加不淡化（1.4.42 方向B）",
+                )
+            }
             return false
         }
-        AppLog.i("BassXfade", "XFD ev=$event decision=crossfade reason=shuffle+switch-on")
+        if (logDecision) {
+            AppLog.i("BassXfade", "XFD ev=$event decision=crossfade reason=shuffle+switch-on")
+        }
         return true
     }
 
@@ -124,7 +139,8 @@ internal class SmartCrossfadeController(
      * 若用户在淡出途中把进度拉回或暂停，则撤销淡出并恢复音量，不留下半截静音。
      */
     fun onProgressTick(player: Player) {
-        if (!shouldCrossfade(player, "autoEnd")) {
+        // [V187·日志降噪] ticker 每 250ms 一次，只取决策结果、不打点（否则刷屏占日志 58%）
+        if (!shouldCrossfade(player, "autoEnd", logDecision = false)) {
             // gapless：若有上一轮残留的尾部淡出（如用户刚关了随机/开关），恢复满音量。
             if (fadingOutMediaId != null || fadeJob?.isActive == true) cancel(player, "gapless")
             return
