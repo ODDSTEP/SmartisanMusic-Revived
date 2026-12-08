@@ -7,6 +7,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.smartisan.music.diagnostics.AppLog
+import com.smartisan.music.online.builtin.NoticeAudioDetector
 import com.smartisan.music.online.builtin.StreamFallbackChain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -264,8 +265,15 @@ object OnlinePlaybackBridge {
         originalIndex: Int,
     ): MediaItem? {
         val streamed = source.stream(track)
-        val ready = when (streamed) {
-            is OnlineResult.Success -> streamed.data
+        // [V207·提示音识别] 主源返回了 URL 但其实是「请到APP收听」的提示音时，
+        // 当作失败处理，走同一条兜底链换到能真正播放的源，不把提示音塞进队列。
+        val effective: OnlineResult<OnlineTrack> =
+            if (streamed is OnlineResult.Success && NoticeAudioDetector.isNotice(streamed.data.streamUrl)) {
+                AppLog.w(TAG, "主源返回平台提示音，转兜底: ${track.title} src=${source.sourceId}")
+                OnlineResult.Error("平台仅允许APP播放（提示音）")
+            } else streamed
+        val ready = when (effective) {
+            is OnlineResult.Success -> effective.data
             is OnlineResult.Error -> {
                 // [V203·仿玉宁熙取流链] 主源失败后先走「同平台多线路兜底」：
                 // 网易旧接口/外链、酷我车载、QQ vkey、用户自定义中转。
@@ -283,9 +291,9 @@ object OnlinePlaybackBridge {
                     else -> {
                         AppLog.state("OnlineBridge", "在线入队-取流失败跳过", "OnlinePlaybackBridge", mapOf(
                             "src" to source.sourceId, "idx" to originalIndex, "trackId" to track.id,
-                            "reason" to streamed.reason,
+                            "reason" to effective.reason,
                         ))
-                        AppLog.w(TAG, "跳过无法获取流的曲目: ${track.title} (${streamed.reason})")
+                        AppLog.w(TAG, "跳过无法获取流的曲目: ${track.title} (${effective.reason})")
                         return null
                     }
                 }

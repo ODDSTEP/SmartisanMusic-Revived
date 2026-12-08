@@ -16,6 +16,8 @@ import com.smartisan.music.online.QrSession
 import com.smartisan.music.online.SourceRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -101,6 +103,33 @@ abstract class BuiltinPlatformSource(protected val appContext: Context) : Online
         java.security.MessageDigest.getInstance("MD5")
             .digest(text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+
+    /**
+     * [V207·逆向 lx-music tx/utils/crypto.js] QQ 新版搜索的 zzc 签名。
+     * sha1(payload) → 按固定下标取两串 + 20 字节异或后 base64（去掉 /+=）→ zzc 前缀 + 全小写。
+     * 旧 `client_search_cp` 实测 HTTP 500，新 `musics.fcg` 带此签名可正常返回。
+     */
+    protected fun qqZzcSign(text: String): String {
+        val hash =
+            java.security.MessageDigest.getInstance("SHA-1")
+                .digest(text.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        fun pick(indexes: IntArray) =
+            indexes.joinToString("") { i -> if (i < hash.length) hash[i].toString() else "" }
+        val part1 = pick(intArrayOf(23, 14, 6, 36, 16, 40, 7, 19))
+        val part2 = pick(intArrayOf(16, 1, 32, 12, 19, 27, 8, 5))
+        val scramble =
+            intArrayOf(89, 39, 179, 150, 218, 82, 58, 252, 177, 52, 186, 123, 120, 64, 242, 133, 143, 161, 121, 179)
+        val bytes =
+            ByteArray(scramble.size) { i ->
+                (scramble[i] xor hashCodeByte(hash, i)).toByte()
+            }
+        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP).replace(Regex("[/+=]"), "")
+        return ("zzc$part1$b64$part2").lowercase()
+    }
+
+    private fun hashCodeByte(hash: String, index: Int): Int =
+        hash.substring(index * 2, index * 2 + 2).toInt(16)
 
     /** 形如 32 位十六进制且不全为 0 的 hash 才有效（酷狗结果里常出现 "0000..." 占位）。 */
     protected fun isValidHash(hash: String?): Boolean =
@@ -477,9 +506,8 @@ class KuwoSource(appContext: Context) : BuiltinPlatformSource(appContext) {
 /**
  * QQ 音乐（内置，仅搜索）。
  *
- * 搜索用 `c.y.qq.com/soso/fcgi-bin/client_search_cp`（PC 端公开搜索，无需登录）。
- * 取流需 vkey 签名（`u.y.qq.com/cgi-bin/musicu.fcg` + sign），比其他平台复杂得多，
- * 本轮不伪造：stream 返回明确原因，交给聚合页的「同曲自动换源」去酷狗/酷我播。
+ * [V207] 搜索改用 `u.y.qq.com/cgi-bin/musics.fcg` + zzc 签名（旧 `client_search_cp`
+ * 真机实测 HTTP 500）。取流仍走 `musicu.fcg` 的 vkey，由 StreamFallbackChain 提供。
  */
 class QQMusicSource(appContext: Context) : BuiltinPlatformSource(appContext) {
     override val sourceId: String = "qqmusic"
@@ -490,20 +518,66 @@ class QQMusicSource(appContext: Context) : BuiltinPlatformSource(appContext) {
     override suspend fun search(query: String, page: Int): OnlineResult<OnlineSearchResult> =
         withContext(Dispatchers.IO) {
             if (query.isBlank()) return@withContext OnlineResult.Success(OnlineSearchResult())
-            val url =
-                "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?ct=24&qqmusic_ver=1298" +
-                    "&new_json=1&remoteplace=txt.yqq.song&searchid=0&t=0&aggr=1&cr=1" +
-                    "&catZhida=1&lossless=0&flag_qc=0&p=${page + 1}&n=30&w=${enc(query)}" +
-                    "&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8" +
-                    "&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0"
+            // [V207·QQ搜索500根治] 旧 client_search_cp 实测 HTTP 500（真机截图同款）。
+            // 换 LX v2.12.7 在用的 `u.y.qq.com/cgi-bin/musics.fcg` + zzc 签名 POST。
+            val payload =
+                JSONObject().apply {
+                    put(
+                        "comm",
+                        JSONObject().apply {
+                            put("_channelid", "0")
+                            put("_os_version", "6.2.9200-2")
+                            put("ct", "19")
+                            put("cv", "2151")
+                            put("guid", "1F70E520B2EAA7D25E11760783C53CA9")
+                            put("patch", "118")
+                            put("tmeAppID", "qqmusic")
+                            put("tmeLoginType", 0)
+                            put("uin", "0")
+                            put("wid", "7223299733393904640")
+                        },
+                    )
+                    put(
+                        "music.search.SearchCgiService",
+                        JSONObject().apply {
+                            put("module", "music.search.SearchCgiService")
+                            put("method", "DoSearchForQQMusicDesktop")
+                            put(
+                                "param",
+                                JSONObject().apply {
+                                    put("grp", 1)
+                                    put("num_per_page", 30)
+                                    put("page_num", page + 1)
+                                    put("query", query)
+                                    put("remoteplace", "txt.newclient.top")
+                                    put("search_type", 0)
+                                    put("searchid", System.currentTimeMillis().toString())
+                                },
+                            )
+                        },
+                    )
+                }.toString()
+            val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val url = "https://u.y.qq.com/cgi-bin/musics.fcg?sign=${qqZzcSign(payload)}"
             val resp =
-                when (val r = OnlineHttpClient.get(url, referer = "https://y.qq.com/")) {
+                when (val r =
+                    OnlineHttpClient.post(
+                        url,
+                        body,
+                        headers = listOf("User-Agent: QQMusic 14090508(android 12)"),
+                        referer = "https://y.qq.com/",
+                    )
+                ) {
                     is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
                     is OnlineResult.Success -> r.data
                 }
             runCatching {
                 val root = JSONObject(resp.body)
-                val song = root.optJSONObject("data")?.optJSONObject("song")
+                val service = root.optJSONObject("music.search.SearchCgiService")
+                    ?: root.optJSONObject("req")
+                val song =
+                    service?.optJSONObject("data")?.optJSONObject("body")?.optJSONObject("song")
+                        ?: root.optJSONObject("data")?.optJSONObject("song")
                 val list = song?.optJSONArray("list")
                 val tracks = ArrayList<OnlineTrack>(list?.length() ?: 0)
                 for (i in 0 until (list?.length() ?: 0)) {

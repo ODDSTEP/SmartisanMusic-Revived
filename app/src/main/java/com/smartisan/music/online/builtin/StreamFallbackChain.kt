@@ -2,6 +2,7 @@ package com.smartisan.music.online.builtin
 
 import android.content.Context
 import com.smartisan.music.diagnostics.AppLog
+import com.smartisan.music.online.OnlineCredentialStore
 import com.smartisan.music.online.OnlineHttpClient
 import com.smartisan.music.online.OnlineResult
 import com.smartisan.music.online.OnlineTrack
@@ -81,12 +82,14 @@ object StreamFallbackChain {
             withContext(Dispatchers.IO) {
                 val builtin =
                     when (track.sourceId) {
-                        "netease" -> resolveNetease(track)
+                        "netease" -> resolveNetease(context, track)
                         "kuwo" -> resolveKuwo(track)
                         "qqmusic" -> resolveQq(track)
                         else -> null
                     }
-                builtin ?: resolveCustom(context, track, quality)
+                val usable = builtin?.takeIf { !NoticeAudioDetector.isNotice(it.url) }
+                usable ?: resolveCustom(context, track, quality)
+                    ?.takeIf { !NoticeAudioDetector.isNotice(it.url) }
             }
         if (hit != null) {
             synchronized(cache) { cache[key] = Entry(System.currentTimeMillis(), hit) }
@@ -99,17 +102,26 @@ object StreamFallbackChain {
 
     // ============================== 网易云 ==============================
 
-    private suspend fun resolveNetease(track: OnlineTrack): Hit? {
+    private suspend fun resolveNetease(context: Context, track: OnlineTrack): Hit? {
         val id = track.id.substringBefore(',').trim()
         if (id.isEmpty() || id.any { !it.isDigit() }) return null
 
         // 线路 1：旧版 player/url（不走 eAPI 加密，部分曲目仍返回 320k）
+        // [V208·只让试听根治] 旧实现这条 GET 没带登录 Cookie，即便用户扫码登录成功，
+        // 网易仍按游客身份返回 30 秒试听（真机日志铁证 dur=30040ms）。
+        // 这里补上已保存的 MUSIC_U Cookie，让兜底线路也以登录身份取完整版。
+        val loginCookie =
+            OnlineCredentialStore.load(context, "netease_cred")
+                ?.let { runCatching { JSONObject(it).optString("cookie") }.getOrNull() }
+                ?.takeIf { it.isNotBlank() && (it.contains("MUSIC_U") || it.contains("__csrf")) }
         run {
             val url =
                 "https://music.163.com/api/song/enhance/player/url" +
                     "?ids=%5B$id%5D&br=320000"
+            val headers =
+                if (loginCookie != null) listOf("Cookie: $loginCookie") else emptyList()
             val resp =
-                OnlineHttpClient.get(url, referer = "https://music.163.com/")
+                OnlineHttpClient.get(url, headers = headers, referer = "https://music.163.com/")
                     as? OnlineResult.Success ?: return@run
             val data =
                 runCatching { JSONObject(resp.data.body).optJSONArray("data") }.getOrNull()

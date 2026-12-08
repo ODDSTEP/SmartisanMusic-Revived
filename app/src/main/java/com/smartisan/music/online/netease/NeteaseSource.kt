@@ -153,7 +153,28 @@ class NeteaseSource(private val context: Context) : OnlineSource {
                     )
                 }
             }
-            is OnlineResult.Error -> OnlineResult.Success(LoginState(false))
+            // [V207·扫码登录态根治] 用户反馈：扫码页已显示用户名，退出后再进来却是未登录。
+            // 根因：qrCheck 803 已拿到网易官方返回的 cookie + userId + nickname（登录成功铁证）
+            // 并存进 cred，但这里二次调用 weapi("nuser/account/get") 若被风控返回 -462，
+            // 旧代码一律判未登录，把已存的真登录态抹掉。
+            // 修法：验证请求失败时回退到 cred 里保存的扫码结果——只要 cookie 在，
+            // 就认这个已确认的登录态，不再让风控把登录状态吃掉。
+            is OnlineResult.Error -> {
+                val saved = cred
+                if (saved != null && saved.cookie.isNotEmpty() && saved.uid.isNotEmpty()) {
+                    AppLog.w(TAG, "网易账号验证请求失败（可能被风控），回退到已保存的扫码登录态")
+                    OnlineResult.Success(
+                        LoginState(
+                            loggedIn = true,
+                            nickname = saved.nickname.ifEmpty { "网易云用户" },
+                            avatarUrl = saved.avatar,
+                            userId = saved.uid,
+                        ),
+                    )
+                } else {
+                    OnlineResult.Success(LoginState(false))
+                }
+            }
         }
     }
 
@@ -355,8 +376,11 @@ class NeteaseSource(private val context: Context) : OnlineSource {
             // （"ids":"[123]"），传真正的数组会被判「参数错误」（真机日志实证：
             // topCode=400 firstCode=-999 msg=参数错误）。旧实现传 JSONArray 导致所有歌都取流失败。
             put("ids", JSONArray().put(track.id).toString())
-            put("level", "exhigh") // 极高音质，实际取决于账号权益
-            put("encodeType", "mp3")
+            // [V208] 真机日志：即便 ids 已是字符串，EAPI 仍返回顶层 code=400「参数错误」。
+            // 逐项收敛到 NeteaseCloudMusicApi 的最小可用 payload：去掉 encodeType，
+            // level 从 exhigh 降到 standard（免费账号也一定支持），400 时由 StreamFallbackChain
+            // 的「带登录 Cookie 的旧接口」继续取完整版，不让一个参数把整首歌判死。
+            put("level", "standard")
         }
         val resp = when (val r = eapi(
             "/api/song/enhance/player/url/v1",

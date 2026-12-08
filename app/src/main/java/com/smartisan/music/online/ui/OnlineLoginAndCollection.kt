@@ -65,13 +65,58 @@ internal suspend fun playTracks(
     mode: OnlinePlaybackBridge.PlayMode = OnlinePlaybackBridge.PlayMode.SEQUENTIAL,
 ): OnlineResult<Int> {
     if (controller == null) return OnlineResult.Error("播放器未就绪，请稍后重试")
-    return OnlinePlaybackBridge.play(
-        context = context.applicationContext,
-        controller = controller,
-        request = OnlinePlaybackBridge.PlayRequest(tracks, startIndex, source, mode),
-        // [V167] 被点曲目失败但已顺延播放其它曲目时，明确 toast 告知用户（不静默）。
-        onNotice = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() },
-    )
+    val first =
+        OnlinePlaybackBridge.play(
+            context = context.applicationContext,
+            controller = controller,
+            request = OnlinePlaybackBridge.PlayRequest(tracks, startIndex, source, mode),
+            // [V167] 被点曲目失败但已顺延播放其它曲目时，明确 toast 告知用户（不静默）。
+            onNotice = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() },
+        )
+    if (first is OnlineResult.Success) return first
+    // [V208·单平台页也能换源] 真机日志：在酷狗详情页点《幻听》，酷狗 4 个 hash 全「需要付费」，
+    // 兜底链也救不回来，但同一首歌在网易能播。单平台页原先没有跨源换源，用户只能看着失败。
+    // 这里补第二层：用「歌名 + 歌手」去其它原生源搜同曲，命中就换源播，并 toast 告知。
+    val target = tracks.getOrNull(startIndex) ?: return first
+    val query = "${target.title} ${target.artist}".trim()
+    val candidates =
+        com.smartisan.music.online.SourceRegistry.sources.value
+            .filter {
+                it.sourceId != source.sourceId &&
+                    com.smartisan.music.online.OnlineSource.Capability.SEARCH in it.capabilities &&
+                    com.smartisan.music.online.SourceRegistry.platformKeyOf(it) != "bilibili"
+            }
+            .take(4)
+    for (other in candidates) {
+        val searched =
+            runCatching {
+                kotlinx.coroutines.withTimeout(8_000) { other.search(query, 0) }
+            }.getOrNull() as? com.smartisan.music.online.OnlineResult.Success
+                ?: continue
+        val same =
+            searched.data.tracks.firstOrNull { t ->
+                t.title.equals(target.title, ignoreCase = true) &&
+                    (t.artist == target.artist ||
+                        t.artist.contains(target.artist) ||
+                        target.artist.contains(t.artist))
+            } ?: continue
+        val retry =
+            OnlinePlaybackBridge.play(
+                context = context.applicationContext,
+                controller = controller,
+                request = OnlinePlaybackBridge.PlayRequest(listOf(same), 0, other, mode),
+                onNotice = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() },
+            )
+        if (retry is OnlineResult.Success) {
+            android.widget.Toast.makeText(
+                context,
+                "已从${other.displayName}播放：${same.title}",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return retry
+        }
+    }
+    return first
 }
 
 /**

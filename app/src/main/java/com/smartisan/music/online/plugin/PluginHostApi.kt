@@ -234,38 +234,67 @@ class PluginHostApi(
     }
 
     // ---- Lua <-> JSON 互转 ----
-    private fun luaToJson(v: LuaValue): Any? = when {
-        v.isnil() -> JSONObject.NULL
-        v.isboolean() -> v.toboolean()
-        v.isnumber() -> {
-            val d = v.todouble()
-            if (d == Math.floor(d) && !d.isInfinite()) d.toLong() else d
-        }
-        v.isstring() -> v.tojstring()
-        v.istable() -> {
-            val t = v.checktable()
-            // 判定数组：存在键 1 且正整数键连续覆盖 1..n，且无非数字键
-            val keys = mutableListOf<LuaValue>()
-            var k: LuaValue = LuaValue.NIL
-            var numericMax = 0
-            var hasNonNumeric = false
-            while (true) {
-                val pair: Varargs = t.next(k)
-                if (pair.arg1().isnil()) break
-                k = pair.arg1(); keys += k
-                if (k.isnumber() && k.todouble() == Math.floor(k.todouble()) && k.todouble() >= 1) {
-                    numericMax = numericMax.coerceAtLeast(k.toint())
-                } else hasNonNumeric = true
+
+    /**
+     * [V207·栈溢出根治（V202 漏掉的一半）] 带深度上限与祖先环检测的 Lua→JSON。
+     *
+     * 真机日志：`qrKey` / Apple `session` / `loginCookie` 在 **VM 执行阶段**栈溢出
+     * （`stack size 9231KB`），而 `session`(未登录) 却成功。差异在于这几条路径都会
+     * 调用 `host.crypto` / `host.json_encode` → 走本函数。V202 只给反方向的
+     * `fromLuaAny` 加了环检测，这里仍是裸递归：脚本把带自引用的 table（song.self、
+     * parent 指针、甚至整个 host）传进 json_encode/crypto 就会无限递归，
+     * Java 栈在 host 调用内部爆掉，表现恰好是「VM 执行阶段溢出」。
+     *
+     * 修法与 fromLuaSafe 对称：深度 > [MAX_JSON_DEPTH] 或祖先链重复 table → 返回 null
+     * （JSON 层用 JSONObject.NULL），绝不让栈溢出。
+     */
+    private fun luaToJson(
+        v: LuaValue,
+        depth: Int = 0,
+        seen: MutableSet<LuaValue> = HashSet(),
+    ): Any? =
+        when {
+            v.isnil() -> JSONObject.NULL
+            v.isboolean() -> v.toboolean()
+            v.isnumber() -> {
+                val d = v.todouble()
+                if (d == Math.floor(d) && !d.isInfinite()) d.toLong() else d
             }
-            val isArray = !hasNonNumeric && numericMax > 0 && keys.size == numericMax
-            if (isArray) {
-                JSONArray().apply { for (i in 1..numericMax) put(luaToJson(t.get(i))) }
-            } else {
-                JSONObject().apply { keys.forEach { put(it.tojstring(), luaToJson(t.get(it))) } }
+            v.isstring() -> v.tojstring()
+            v.istable() -> {
+                if (depth >= MAX_JSON_DEPTH) return JSONObject.NULL
+                val t = v.checktable()
+                if (!seen.add(t)) return JSONObject.NULL
+                try {
+                    // 判定数组：存在键 1 且正整数键连续覆盖 1..n，且无非数字键
+                    val keys = mutableListOf<LuaValue>()
+                    var k: LuaValue = LuaValue.NIL
+                    var numericMax = 0
+                    var hasNonNumeric = false
+                    while (true) {
+                        val pair: Varargs = t.next(k)
+                        if (pair.arg1().isnil()) break
+                        k = pair.arg1(); keys += k
+                        if (k.isnumber() && k.todouble() == Math.floor(k.todouble()) && k.todouble() >= 1) {
+                            numericMax = numericMax.coerceAtLeast(k.toint())
+                        } else hasNonNumeric = true
+                    }
+                    val isArray = !hasNonNumeric && numericMax > 0 && keys.size == numericMax
+                    if (isArray) {
+                        JSONArray().apply {
+                            for (i in 1..numericMax) put(luaToJson(t.get(i), depth + 1, seen))
+                        }
+                    } else {
+                        JSONObject().apply {
+                            keys.forEach { put(it.tojstring(), luaToJson(t.get(it), depth + 1, seen)) }
+                        }
+                    }
+                } finally {
+                    seen.remove(t)
+                }
             }
+            else -> v.tojstring()
         }
-        else -> v.tojstring()
-    }
 
     private fun luaTableToJson(t: LuaTable): JSONObject = luaToJson(t) as? JSONObject ?: JSONObject()
 
@@ -280,6 +309,7 @@ class PluginHostApi(
     }
 
     companion object {
+        const val MAX_JSON_DEPTH = 32
         private val COOKIE_ATTRS = setOf("path", "domain", "expires", "max-age", "secure", "httponly", "samesite", "priority")
     }
 }
