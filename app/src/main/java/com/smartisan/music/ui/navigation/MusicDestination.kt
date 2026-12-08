@@ -58,11 +58,15 @@ enum class MusicDestination(
      * 默认在「更多 → 页面」列表；用户可在导航编辑里钉到底栏，钉住后自动从「页面」列表消失
      * （与风格/我喜欢的歌曲同一套 NavigationLayout 前缀机制）。
      */
+    // [V197] 底栏图标改用与 tabbar_* 同规格的原生素材（80x80 canvas / 72x72 图形 / 线宽 8px）：
+    // 未选中 RGB(217,217,217)、选中 RGB(244,69,93)，与「歌曲」「专辑」等底栏项完全一致；
+    // 颜色随主题由 RED_ONLY 染色机制统一处理。旧的 search_btn_selector 是顶栏素材（54x53 纯黑），
+    // 塞进底栏会小一圈且不随主题变色。
     AggregateSearch(
         route = "aggregate_search",
         labelRes = R.string.tab_aggregate_search,
-        bottomIconRes = R.drawable.search_btn_selector,
-        overflowIconRes = R.drawable.search_btn_selector,
+        bottomIconRes = R.drawable.tabbar_aggregate_selector,
+        overflowIconRes = R.drawable.tabbar_aggregate_selector,
     ),
     More(
         route = "more",

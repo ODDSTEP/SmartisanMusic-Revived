@@ -401,7 +401,7 @@ private fun AccountInfoDialog(
 }
 
 @Composable
-private fun CollectionRow(
+internal fun CollectionRow(
     collection: OnlineCollection,
     editable: Boolean,
     onClick: () -> Unit,

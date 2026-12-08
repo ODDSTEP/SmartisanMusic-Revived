@@ -2,7 +2,9 @@ package com.smartisan.music.online.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,14 +27,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import com.smartisan.music.R
+import com.smartisan.music.data.favorite.FavoriteSongsRepository
+import com.smartisan.music.data.settings.DownloadQualityStore
+import com.smartisan.music.online.OnlineDownloadManager
 import com.smartisan.music.online.OnlinePlaybackBridge
 import com.smartisan.music.online.OnlineResult
 import com.smartisan.music.online.OnlineSource
@@ -40,8 +47,11 @@ import com.smartisan.music.online.OnlineTrack
 import com.smartisan.music.online.SourceRegistry
 import com.smartisan.music.playback.LocalPlaybackController
 import com.smartisan.music.ui.components.SmartisanDrawableBackground
+import com.smartisan.music.ui.components.TrackActionItem
+import com.smartisan.music.ui.components.TrackActionsOverlay
 import com.smartisan.music.ui.components.collectSmartisanPressedAsState
 import com.smartisan.music.ui.components.rememberRemoteImageBitmap
+import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
 import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.components.smartisanMarquee
 import com.smartisan.music.ui.components.smartisanTextSize
@@ -50,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -93,6 +104,16 @@ internal fun AggregateSearchPage(
     var selectedSourceId by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<OnlineTrack>>(emptyList()) }
     var failures by remember { mutableStateOf<List<String>>(emptyList()) }
+    // [V199·聚合页操作菜单] 与收藏夹页/大播放页同一套四项：下载 / 喜欢（本地标识）/ 加入播放队列 / 歌曲信息。
+    var actionTrack by remember { mutableStateOf<OnlineTrack?>(null) }
+    // [V199] 本页点播成功的曲目 key（行标题高亮，让用户一眼看到在播哪首）。
+    var activeKey by remember { mutableStateOf<String?>(null) }
+    var infoTrack by remember { mutableStateOf<OnlineTrack?>(null) }
+    val favoriteRepository =
+        remember(context.applicationContext) {
+            FavoriteSongsRepository.getInstance(context.applicationContext)
+        }
+    val favoriteIds by favoriteRepository.observeFavoriteIds().collectAsState(initial = emptySet())
     var loading by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
     var playingKey by remember { mutableStateOf<String?>(null) }
@@ -173,10 +194,11 @@ internal fun AggregateSearchPage(
             val first = playOne(track)
             if (first is OnlineResult.Success) {
                 notice = "正在播放：${track.title} · ${sourceName(track.sourceId)}"
+                activeKey = "${track.sourceId}|${track.id}"
                 playingKey = null
                 return@launch
             }
-            // 一键换源：同曲候选按匹配度顺序试其它源，最多 4 个。
+            // 第一层换源：当前搜索结果里的同曲候选（按列表顺序，最多 4 个）。
             val candidates =
                 results.asSequence()
                     .filter { it.sourceId != track.sourceId && sameSong(it, track) }
@@ -187,16 +209,147 @@ internal fun AggregateSearchPage(
                 val r = playOne(candidate)
                 if (r is OnlineResult.Success) {
                     notice = "已从 ${sourceName(candidate.sourceId)} 播放：${candidate.title}"
+                    activeKey = "${candidate.sourceId}|${candidate.id}"
+                    playingKey = null
+                    return@launch
+                }
+            }
+            // 第二层换源（V197·对齐 lx 的自动换源）：搜索结果里没有同曲时，
+            // 主动用「歌名 + 歌手」去其它源再搜一次，找最匹配的那首再播。
+            // 典型场景：QQ/咪咕只内置了搜索，取流失败后去酷狗/酷我找同一首。
+            val query = "${track.title} ${track.artist}".trim()
+            val tried = candidates.mapTo(mutableSetOf()) { it.sourceId }.apply { add(track.sourceId) }
+            for (src in searchSources) {
+                if (src.sourceId in tried) continue
+                notice = "正在从${src.displayName}寻找同一首…"
+                val searched = runCatching { src.search(query, 0) }.getOrNull()
+                if (searched !is OnlineResult.Success) continue
+                val best =
+                    searched.data.tracks
+                        .filter { sameSong(it, track) }
+                        .maxByOrNull { relevanceScore(it, track.title) }
+                        ?: continue
+                val r = playOne(best)
+                if (r is OnlineResult.Success) {
+                    notice = "已从 ${src.displayName} 播放：${best.title}"
+                    activeKey = "${best.sourceId}|${best.id}"
                     playingKey = null
                     return@launch
                 }
             }
             notice =
                 "播放失败：${(first as? OnlineResult.Error)?.reason ?: "未知原因"}" +
-                    if (candidates.isEmpty()) "（没有找到其它源的同一首）" else ""
+                    "（已在其它源寻找同一首，未找到可播放的版本）"
             playingKey = null
         }
     }
+
+    /**
+     * [V199] 聚合页的歌曲操作菜单（用户点名四项）。
+     *
+     * 全部复用项目现成实现，不另造轮子：
+     * - 下载 → OnlineDownloadManager（与大播放页/收藏夹页同一条下载链路，按品质设置选码率）
+     * - 喜欢 → 本地收藏库 FavoriteSongsRepository（V187 起「在线喜欢」就是本地标识，
+     *   进「我喜欢的歌曲」，不与平台交互；所以不调 source.setLike）
+     * - 加入播放队列 → OnlinePlaybackBridge.addNext（下一首播放）
+     * - 歌曲信息 → OnlineTrackInfoSheet（收藏夹页同款弹窗）
+     */
+    val trackActions: List<TrackActionItem> =
+        remember(actionTrack, favoriteIds) {
+            val t = actionTrack
+            if (t == null) {
+                emptyList()
+            } else {
+                val src = SourceRegistry.get(t.sourceId)
+                val mediaId = OnlinePlaybackBridge.onlineMediaId(t)
+                val liked = mediaId in favoriteIds
+                buildList {
+                    // ① 下载
+                    add(
+                        TrackActionItem(
+                            labelRes = R.string.download,
+                            iconRes = R.drawable.menu_icon_download,
+                            pressedIconRes = R.drawable.menu_icon_download_gold,
+                        ) {
+                            actionTrack = null
+                            if (src == null) {
+                                notice = "源不可用：${t.sourceId}"
+                            } else {
+                                scope.launch {
+                                    notice = "开始下载：${t.title}（进度见通知栏）"
+                                    val global =
+                                        DownloadQualityStore.globalFlow(context).firstOrNull()
+                                            ?: DownloadQualityStore.HIGHEST
+                                    val per =
+                                        DownloadQualityStore.platformFlow(context, t.sourceId)
+                                            .firstOrNull()
+                                    when (val r =
+                                        OnlineDownloadManager.download(
+                                            context, t, src, per ?: global,
+                                        )) {
+                                        is OnlineResult.Success ->
+                                            notice = "已下载到 Music/锤子音乐下载：${r.data}"
+                                        is OnlineResult.Error -> notice = r.reason
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    // ② 喜欢 / 取消喜欢（本地标识）
+                    add(
+                        TrackActionItem(
+                            labelRes = if (liked) R.string.cancel_love else R.string.love,
+                            iconRes =
+                                if (liked) R.drawable.more_select_icon_favorite_cancel
+                                else R.drawable.more_select_icon_favorite_add,
+                            pressedIconRes =
+                                if (liked) R.drawable.more_select_icon_favorite_cancel_down
+                                else R.drawable.more_select_icon_favorite_add_down,
+                            selected = liked,
+                        ) {
+                            actionTrack = null
+                            scope.launch {
+                                val now = favoriteRepository.toggle(mediaId)
+                                notice = if (now) "已喜欢：${t.title}" else "已取消喜欢：${t.title}"
+                            }
+                        },
+                    )
+                    // ③ 加入播放队列（下一首播放）
+                    add(
+                        TrackActionItem(
+                            labelRes = R.string.online_add_next,
+                            iconRes = R.drawable.more_select_icon_addplay,
+                            pressedIconRes = R.drawable.more_select_icon_addplay_down,
+                        ) {
+                            actionTrack = null
+                            val c = controller
+                            if (c == null || src == null) {
+                                notice = "播放器未就绪"
+                            } else {
+                                scope.launch {
+                                    notice =
+                                        when (val r =
+                                            OnlinePlaybackBridge.addNext(context, c, t, src)) {
+                                            is OnlineResult.Success -> r.data
+                                            is OnlineResult.Error -> "添加失败：${r.reason}"
+                                        }
+                                }
+                            }
+                        },
+                    )
+                    // ④ 歌曲信息
+                    add(
+                        TrackActionItem(
+                            labelRes = R.string.action_song_info,
+                            iconRes = R.drawable.more_select_icon_song_info,
+                        ) {
+                            actionTrack = null
+                            infoTrack = t
+                        },
+                    )
+                }
+            }
+        }
 
     val visibleResults =
         remember(results, selectedSourceId) {
@@ -271,6 +424,21 @@ internal fun AggregateSearchPage(
             }
         }
 
+        // [V199] 结果统计（搜索后显示）：条数 + 覆盖源数，替代旧版只有失败提示的空白感。
+        if (searched && results.isNotEmpty()) {
+            val sourceCount = results.map { it.sourceId }.distinct().size
+            BasicText(
+                "共 ${visibleResults.size} 条 · $sourceCount 个源" +
+                    if (selectedSourceId != null) "（已按源筛选）" else "",
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                style =
+                    TextStyle(
+                        color = colorResource(R.color.setting_item_summary_text_color),
+                        fontSize = 11.sp,
+                    ),
+            )
+        }
+
         if (notice.isNotEmpty()) {
             BasicText(
                 notice,
@@ -335,7 +503,11 @@ internal fun AggregateSearchPage(
                                 SourceRegistry.platformKeyOf(it)
                             }.orEmpty(),
                             busy = playingKey == "${track.sourceId}|${track.id}",
+                            playing = activeKey == "${track.sourceId}|${track.id}",
                             onClick = { playWithFallback(track) },
+                            // [V199] 长按与右侧「更多」都打开操作菜单（下载/喜欢/加队/歌曲信息）。
+                            onMoreClick = { actionTrack = track },
+                            onLongClick = { actionTrack = track },
                         )
                     }
                     if (failures.isNotEmpty()) {
@@ -364,37 +536,65 @@ internal fun AggregateSearchPage(
             }
         }
     }
+
+    // [V199] 四项操作菜单（下载/喜欢/加入播放队列/歌曲信息），与大播放页/收藏夹页同一套组件。
+    TrackActionsOverlay(
+        visible = actionTrack != null,
+        actions = trackActions,
+        onDismissRequest = { actionTrack = null },
+        // 与收藏夹页一致：必须抬到小播放栏/底栏之上。
+        modifier = Modifier.fillMaxSize().zIndex(6f),
+    )
+    // 歌曲信息弹窗（收藏夹页同款；本轮把它从 private 提为 internal 供本页复用）。
+    infoTrack?.let { t ->
+        OnlineTrackInfoSheet(
+            track = t,
+            sourceName = sourceName(t.sourceId),
+            onDismiss = { infoTrack = null },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AggregateTrackRow(
     track: OnlineTrack,
     sourceLabel: String,
     sourceKey: String,
     busy: Boolean,
+    /** [V199] 是否为本页正在播放的那一首（标题用品牌红高亮）。 */
+    playing: Boolean,
     onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectSmartisanPressedAsState()
     val cover = rememberRemoteImageBitmap(track.artworkUrl, maxSizePx = 192)
     val badge = sourceBadgeColors(sourceKey)
+    val moreInteraction = remember { MutableInteractionSource() }
+    val morePressed by moreInteraction.collectSmartisanPressedAsState()
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .heightIn(min = 64.dp)
+                // [V199] 行高/封面尺寸对齐歌曲页标准列表（60dp 行高 / 48dp 封面），
+                // 旧版 64dp+46dp 是自定值，视觉上比其他列表"矮胖"且封面偏小。
+                .heightIn(min = dimensionResource(R.dimen.listview_item_height))
                 .themedListRowBackground(pressed = pressed, drawDivider = true)
-                .clickable(
+                // 长按与点击共用同一行：长按弹四项操作菜单（下载/喜欢/加队/歌曲信息）。
+                .combinedClickable(
                     interactionSource = interactions,
                     indication = null,
                     onClick = smartisanClick(onClick),
+                    onLongClick = smartisanClick(onLongClick),
                 )
-                .padding(horizontal = 16.dp),
+                .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         Box(
-            Modifier.size(46.dp)
-                .clip(RoundedCornerShape(5.dp))
+            Modifier.size(48.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(
                     Brush.linearGradient(
                         listOf(Color(0xFF5B7CFF), Color(0xFF8A5BFF))
@@ -428,7 +628,13 @@ private fun AggregateTrackRow(
                     Modifier.weight(1f, fill = false).smartisanMarquee(),
                     style =
                         TextStyle(
-                            color = colorResource(R.color.setting_item_text_colorlist),
+                            // 正在播放的那首用品牌红，和列表其它行一眼区分。
+                            color =
+                                if (playing) {
+                                    colorResource(R.color.highlight_red)
+                                } else {
+                                    colorResource(R.color.setting_item_text_colorlist)
+                                },
                             fontSize = smartisanTextSize(R.dimen.primary_text_size),
                             platformStyle = PlatformTextStyle(includeFontPadding = true),
                         ),
@@ -458,7 +664,11 @@ private fun AggregateTrackRow(
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 右侧信息块：来源角标 + 位深（竖向两行、右对齐，信息层级比旧版更清楚）
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             BasicText(
                 sourceLabel,
                 Modifier
@@ -486,6 +696,21 @@ private fun AggregateTrackRow(
                 )
             }
         }
+        // [V199] 更多：与歌曲页同款 btn_more（按下切白色），点开四项操作菜单。
+        // 旧版右侧只有角标，没有任何操作入口，用户只能点一下播放、做不了别的。
+        Image(
+            rememberSmartisanDrawablePainter(
+                R.drawable.btn_more_selector,
+                pressed = pressed || morePressed,
+            ),
+            stringResource(R.string.tab_more),
+            Modifier.clickable(
+                moreInteraction,
+                null,
+                role = Role.Button,
+                onClick = smartisanClick(onMoreClick),
+            ),
+        )
     }
 }
 

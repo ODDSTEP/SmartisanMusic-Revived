@@ -39,6 +39,8 @@ internal fun PlatformDetailPage(
     var manageTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     // [V157·登出入口对齐] 与设置页 OnlineAccountsSection 同性质：点已登录账号先弹二次确认，杜绝误触掉线。
     var confirmLogout by remember { mutableStateOf(false) }
+    // [V198·UI 对齐底栏版] 收藏夹编辑入口与底栏平台页同款（长按/右侧按钮打开编辑 Sheet）。
+    var editingCollection by remember { mutableStateOf<OnlineCollection?>(null) }
 
     LaunchedEffect(source.sourceId) {
         loginState = when (val r = source.loginState()) {
@@ -117,11 +119,15 @@ internal fun PlatformDetailPage(
                 }
             } else if (collections.isNotEmpty()) {
                 item { OnlineSectionHeader("我的收藏夹 / 歌单（可任选）") }
-                itemsIndexed(collections) { _, col ->
-                    OnlineTextRow(
-                        title = col.title,
-                        subtitle = collectionSubtitle(col),
+                itemsIndexed(collections, key = { _, c -> c.id }) { _, col ->
+                    // [V198] 与底栏平台页完全同款的行：标准列表行背景 + 主标题跑马灯 +
+                    // 「N 首 · 公开/私密」副标题 + 可选编辑按钮。旧版是裸文字行（无背景、无缩进），
+                    // 用户实测「非常难看、不符合设计规范」。
+                    CollectionRow(
+                        collection = col,
+                        editable = Capability.COLLECTION_EDIT in source.capabilities,
                         onClick = { onOpenCollection(col) },
+                        onEdit = { editingCollection = col },
                     )
                 }
             } else if (loginState?.loggedIn == true && Capability.PLAYLISTS in source.capabilities) {
@@ -156,6 +162,25 @@ internal fun PlatformDetailPage(
             track = track,
             onDismiss = { manageTrack = null },
             onDone = { msg -> message = msg },
+        )
+    }
+
+    // [V198] 收藏夹编辑 Sheet（与底栏平台页同一个组件），保存后重拉列表。
+    editingCollection?.let { col ->
+        CollectionEditSheet(
+            source = source,
+            collection = col,
+            onDismiss = { editingCollection = null },
+            onDone = { msg ->
+                editingCollection = null
+                message = msg
+                scope.launch {
+                    when (val r = source.playlists(0)) {
+                        is OnlineResult.Success -> collections = r.data.items
+                        is OnlineResult.Error -> Unit
+                    }
+                }
+            },
         )
     }
 

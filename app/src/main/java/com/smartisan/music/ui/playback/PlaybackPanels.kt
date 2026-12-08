@@ -92,7 +92,10 @@ private val PlaybackLyricsSecondaryStyle: TextStyle
             textAlign = TextAlign.Center,
         )
 private val PlaybackLyricsHorizontalPadding = 53.6.dp
-private val PlaybackLyricsLineSpacing = 4.dp
+// [V197·双语行距统一] 块与块之间的固定间距。以前是 4dp，但行容器带 min 高度，
+// 短句块被 min 撑高、长句块不撑，导致"间距时大时小"。现在块高完全由内容决定，
+// 间距统一由这里控制（12dp），双语块（原文+译文）自然成为一个整体。
+private val PlaybackLyricsLineSpacing = 12.dp
 private val PlaybackLyricsRowHeight = 24.dp
 /**
  * [V185·长句换行] 歌词单行允许最多 2 行自动换行：原文超长可达 2 行（2×22dp），
@@ -383,7 +386,17 @@ internal fun PlaybackLyricsOverlay(
                             PlaybackLyricsSecondaryStyle
                         }
                     Box(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = line.minRowHeight()),
+                        // [V197] 高度完全由内容决定（原文+译文+2dp 贴合），不再用 min 高度：
+                        // 旧实现按"是否超 16 字"给 24/44dp 最小高度，短句被撑高、长句不撑，
+                        // 于是块间距时大时小（用户实测截图可见）。空行仍占段落高度。
+                        modifier =
+                            Modifier.fillMaxWidth().then(
+                                if (line.text.isBlank()) {
+                                    Modifier.height(PlaybackLyricsParagraphGap)
+                                } else {
+                                    Modifier
+                                }
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (line.text.isNotBlank()) {
@@ -455,17 +468,6 @@ private fun PlaybackLyricsLineText(
     }
 }
 
-private fun PlaybackLyricsLineRenderModel.minRowHeight(): Dp {
-    // [V195] 这里只给**最小**行高（保证短句节奏一致）；实际高度由文本换行撑开，
-    // 焦点行居中改用 TextMeasurer 实测高度，不再依赖这个估算。
-    val longLine = text.length > 16
-    val primaryHeight = if (longLine) PlaybackLyricsWrappedRowHeight else PlaybackLyricsRowHeight
-    return when {
-        text.isBlank() -> PlaybackLyricsParagraphGap
-        translation != null -> primaryHeight + PlaybackLyricsTranslationRowHeight
-        else -> primaryHeight
-    }
-}
 
 private fun PlaybackLyricsLineRenderModel.toAnnotatedString(
     activeColor: Color,

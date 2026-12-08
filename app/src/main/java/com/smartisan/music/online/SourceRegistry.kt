@@ -23,12 +23,24 @@ object SourceRegistry {
      * 2. 平台 key 相同但 id 不同 → 原生源胜出；两个插件源时先注册者胜出。
      * 3. 平台 key 不同 → 共存（酷狗/网易/B站本来就是不同平台）。
      */
-    private val NATIVE_IDS = setOf("bilibili", "netease", "kugou", "qq", "youtube", "spotify")
-    private val NATIVE_CLASS_NAMES = setOf("BiliSource", "NeteaseSource", "KugouSource", "QQMusicSource", "YouTubeSource", "SpotifySource")
+    private val NATIVE_IDS =
+        setOf("bilibili", "netease", "kugou", "kuwo", "qqmusic", "migu", "youtube", "spotify")
+    private val NATIVE_CLASS_NAMES =
+        setOf(
+            "BiliSource",
+            "NeteaseSource",
+            "KugouSource",
+            "KuwoSource",
+            "QQMusicSource",
+            "MiguSource",
+            "YouTubeSource",
+            "SpotifySource",
+        )
 
     internal fun platformKeyOf(source: OnlineSource): String {
         val id = source.sourceId.lowercase()
-        val native = listOf("bilibili", "netease", "kugou", "qqmusic", "youtube", "spotify")
+        val native =
+            listOf("bilibili", "netease", "kugou", "kuwo", "qqmusic", "migu", "youtube", "spotify")
             .firstOrNull { id.contains(it) }
         if (native != null) return native
         // 从 displayName 兜底识别（插件 id 可能是 plugin_xxx）
@@ -37,6 +49,8 @@ object SourceRegistry {
             name.contains("哔哩") || name.contains("bilibili", true) -> "bilibili"
             name.contains("网易") -> "netease"
             name.contains("酷狗") -> "kugou"
+            name.contains("酷我") -> "kuwo"
+            name.contains("咪咕") -> "migu"
             name.contains("QQ音乐") -> "qqmusic"
             name.contains("YouTube", true) -> "youtube"
             name.contains("Spotify", true) -> "spotify"
@@ -54,15 +68,38 @@ object SourceRegistry {
     fun isNativeSource(source: OnlineSource): Boolean =
         source::class.java.simpleName in NATIVE_CLASS_NAMES || source.sourceId.lowercase() in NATIVE_IDS
 
+    /**
+     * [V198] 被原生源顶掉的同平台插件（影子源）。
+     *
+     * 背景：内置原生源（酷狗/酷我/QQ/咪咕）只做「免登录搜索+取流」，而插件版才带登录/收藏夹。
+     * 若直接把插件丢弃，用户就失去了登录入口（原本能登的酷狗变成"无需登录"）。
+     * 这里把被顶掉的插件按平台 key 留存，由原生源的 [BuiltinPlatformSource] 委托登录/收藏夹。
+     */
+    private val shadowedPlugins = mutableMapOf<String, OnlineSource>()
+
+    /** 取同平台被顶掉的插件（供原生源委托登录/收藏夹）。 */
+    fun shadowFor(platformKey: String): OnlineSource? = shadowedPlugins[platformKey]
+
     fun register(source: OnlineSource) {
         val key = platformKeyOf(source)
         val incomingNative = isNative(source)
+        // [V198] 原生源顶掉同平台插件时，先把插件留存为影子源（无论注册先后顺序都能兜住）。
+        if (incomingNative) {
+            _sources.value
+                .filter { it.sourceId == source.sourceId || platformKeyOf(it) == key }
+                .filterNot { isNative(it) }
+                .forEach { shadowedPlugins[key] = it }
+        }
         val kept = _sources.value.filterNot { existing ->
             existing.sourceId == source.sourceId || platformKeyOf(existing) == key
         }.toMutableList()
         // 若已有原生源且来的是插件，保留原生源
         val hasNative = _sources.value.any { platformKeyOf(it) == key && isNative(it) }
-        if (hasNative && !incomingNative) return
+        if (hasNative && !incomingNative) {
+            // 插件被原生源顶掉：留存为影子源，登录/收藏夹仍可由原生源委托使用。
+            shadowedPlugins[key] = source
+            return
+        }
         kept += source
         _sources.value = kept
     }
@@ -75,5 +112,6 @@ object SourceRegistry {
 
     fun clear() {
         _sources.value = emptyList()
+        shadowedPlugins.clear()
     }
 }

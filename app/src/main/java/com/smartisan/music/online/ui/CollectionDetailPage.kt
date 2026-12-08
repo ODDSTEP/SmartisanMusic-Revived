@@ -443,7 +443,7 @@ private fun shareOnlineTrack(context: android.content.Context, track: OnlineTrac
 
 /** [V172] 在线歌曲信息（按 B 站叫法：标题 / UP主 / 时长 / BVID / 来源）。 */
 @Composable
-private fun OnlineTrackInfoSheet(
+internal fun OnlineTrackInfoSheet(
     track: OnlineTrack,
     sourceName: String,
     onDismiss: () -> Unit,

@@ -1,11 +1,11 @@
 {
- "version": 15,
- "updated": "2026-12-08 03:02",
+ "version": 16,
+ "updated": "2026-12-08 10:05",
  "source": "研发数据可视化报告（累加版，截止 2026-12-08）",
  "days": "48.6",
  "active_days": "40",
- "code_lines": "86,328",
- "versions": "136",
+ "code_lines": "87,153",
+ "versions": "137",
  "fix_rounds": "33",
  "feedback": "850",
  "tool_calls": "24,697",
@@ -24,13 +24,13 @@
   }
  ],
  "caliber": {
-  "versions": "Android versionCode 累计（每次发版 +1，本版 136 = v1.6.3）；旧口径误用「磁盘残留 APK 文件数」=25",
-  "code_lines": "app/src/main 源集 .kt + .java 实测行数（wc -l），不含测试与资源（实测 344 文件 86,328 行）",
+  "versions": "Android versionCode 累计（每次发版 +1，本版 137 = v1.6.4）；旧口径误用「磁盘残留 APK 文件数」=25",
+  "code_lines": "app/src/main 源集 .kt + .java 实测行数（wc -l），不含测试与资源（实测 345 文件 87,153 行）",
   "fix_rounds": "近期集中整改轮次 V155→V187（33 轮，与 versionCode 不同口径）",
   "days": "首次对话 2026-10-19 13:48 至本文件 updated 时刻",
   "active_days": "有用户发言的自然日数（v5 起算入 2026-12-07）",
   "feedback": "用户真实发言条数（已剔除系统注入/会话摘要/工具回执/后台任务通知，v10 在 v9 基础上累加 6 条）",
   "tool_calls": "type=function_call 事件数（v10 在 v9 基础上累加 118 次）",
-  "increment_note": "v15 基线=v14(2026-12-08 00:25, versionCode 135, dev_stats v14)；本轮 v1.6.3 出包，按权威口径递增 versionCode→136、code_lines 实测 wc -l 85120→86328（344 文件；增量主要来自新增聚合搜索页/通用图片组件/排序单测之外的源集增长）。feedback/tool_calls/days/active_days/fix_rounds 本轮无精确复现（旧会话 jsonl 已轮转删除），保持 v14 值、不虚增。"
+  "increment_note": "v16 基线=v15(2026-12-08 03:02, versionCode 136, dev_stats v15)；本轮 v1.6.4 出包，按权威口径递增 versionCode→137、code_lines 实测 wc -l 86328→87153（345 文件；增量主要来自新增 online/builtin/BuiltinPlatformSources.kt 四平台源实现、聚合页操作菜单与 UI 细化）。feedback/tool_calls/days/active_days/fix_rounds 本轮无精确复现，保持 v15 值、不虚增。"
  }
 }

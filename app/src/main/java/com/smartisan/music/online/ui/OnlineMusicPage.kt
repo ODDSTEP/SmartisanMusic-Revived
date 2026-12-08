@@ -108,12 +108,36 @@ internal fun OnlineMusicPage(
     Box(modifier.fillMaxSize().libraryTexture(pageDeep = true)) {
         when {
             collection != null -> {
-                CollectionPage(
-                    source = SourceRegistry.get(collection!!.sourceId),
-                    collection = collection!!,
-                    onBack = { collection = null },
-                    onSwitchCollection = { collection = it },
-                )
+                // [V198·UI 对齐底栏版] 二级页不再用旧的 CollectionPage，改用与底栏哔哩哔哩页
+                // 完全相同的 CollectionDetailPage（同一套列表行/播放条/切换收藏夹/编辑入口）。
+                val src = SourceRegistry.get(collection!!.sourceId)
+                if (src == null) {
+                    collection = null
+                } else {
+                    var detailMessage by remember { mutableStateOf("") }
+                    var editingCollection by remember { mutableStateOf<OnlineCollection?>(null) }
+                    CollectionDetailPage(
+                        source = src,
+                        collection = collection!!,
+                        controller = LocalPlaybackController.current,
+                        onBack = { collection = null },
+                        onSwitch = { collection = it },
+                        onEdit = { editingCollection = it },
+                        message = detailMessage,
+                        onMessage = { detailMessage = it },
+                    )
+                    editingCollection?.let { col ->
+                        CollectionEditSheet(
+                            source = src,
+                            collection = col,
+                            onDismiss = { editingCollection = null },
+                            onDone = { msg ->
+                                detailMessage = msg
+                                editingCollection = null
+                            },
+                        )
+                    }
+                }
             }
             currentSourceId != null -> {
                 val source = SourceRegistry.get(currentSourceId!!)

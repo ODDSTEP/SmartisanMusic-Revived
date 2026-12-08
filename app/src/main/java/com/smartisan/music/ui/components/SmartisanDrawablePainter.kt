@@ -127,6 +127,8 @@ private val TINTABLE_DRAWABLES: Map<Int, ThemeTintMode> =
         R.drawable.playing_blueplay2_selector to ThemeTintMode.BLUE_ONLY, // 正在播放指示
         R.drawable.playing_bluepause_selector to ThemeTintMode.BLUE_ONLY,
         // 1.3.9 底栏：仅把选中态红色图标换成主题色，未选中灰色态完全保持原样。
+        // [V197] 聚合搜索底栏图标：与其它 tabbar_* 同规格素材，选中态红色同样跟随主题色。
+        R.drawable.tabbar_aggregate_selector to ThemeTintMode.RED_ONLY,
         R.drawable.tabbar_album_selector to ThemeTintMode.RED_ONLY,
         R.drawable.tabbar_artist_selector to ThemeTintMode.RED_ONLY,
         R.drawable.tabbar_cloud_selector to ThemeTintMode.RED_ONLY,

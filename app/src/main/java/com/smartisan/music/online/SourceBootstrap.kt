@@ -2,6 +2,10 @@ package com.smartisan.music.online
 
 import android.content.Context
 import com.smartisan.music.online.bilibili.BiliSource
+import com.smartisan.music.online.builtin.KugouSource
+import com.smartisan.music.online.builtin.KuwoSource
+import com.smartisan.music.online.builtin.MiguSource
+import com.smartisan.music.online.builtin.QQMusicSource
 import com.smartisan.music.online.netease.NeteaseSource
 import com.smartisan.music.online.plugin.PluginManager
 import com.smartisan.music.online.plugin.PluginSource
@@ -35,7 +39,14 @@ object SourceBootstrap {
         // 1) 原生内置源（Kotlin 直连，最稳）
         SourceRegistry.register(BiliSource(app))
         SourceRegistry.register(NeteaseSource(app))
-        // 2) 释放并注册内置官方源（首次启动/升级时复制 assets）
+        // 2) [V197] 内置平台源（Kotlin 直连，无需登录/无需装源）：
+        //    搜索全部内置，取流酷狗/酷我内置，QQ/咪咕由聚合页自动换源兜底。
+        //    必须在插件注册之前——同平台时原生源优先，插件版（如 StackOverflow 的 lazer.kugou）会被顶掉。
+        SourceRegistry.register(KugouSource(app))
+        SourceRegistry.register(KuwoSource(app))
+        SourceRegistry.register(QQMusicSource(app))
+        SourceRegistry.register(MiguSource(app))
+        // 3) 释放并注册内置官方源（首次启动/升级时复制 assets）
         PluginManager.installBundled(app, BUNDLED_PLUGINS)
         PluginManager.refreshInstalled(app)
         val installed = PluginManager.installed.value

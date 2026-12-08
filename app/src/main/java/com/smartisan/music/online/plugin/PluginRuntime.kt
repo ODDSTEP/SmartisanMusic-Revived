@@ -3,13 +3,38 @@ package com.smartisan.music.online.plugin
 import android.content.Context
 import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.online.OnlineResult
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.Varargs
 import org.luaj.vm2.lib.VarArgFunction
 import java.io.File
+
+/**
+ * [V198·插件 StackOverflowError 根治] LuaJ 专用大栈线程调度器。
+ *
+ * 真机日志：`插件调用 qrKey/search 失败: stack size 1035KB` —— 这是 ART 抛出的
+ * `StackOverflowError`（默认线程栈约 1MB）。LuaJ 3.0.1 的语法解析是递归下降、
+ * 插件脚本里的加解密/JSON 处理也有较深调用链，1MB 栈在真机上会溢出，
+ * 表现就是「所有插件源的搜索与扫码登录全部失败」。
+ *
+ * 修法：把 Lua 的加载与调用统一放到 **8MB 栈** 的线程上执行。用 cached 池而非单线程，
+ * 保持原有「多插件并发搜索」的行为不变。栈大小只影响线程栈内存上限（按需提交），
+ * 不会一次性占用 8MB 物理内存。
+ */
+internal object LuaBigStack {
+    private const val STACK_BYTES = 8L * 1024 * 1024
+
+    private val pool =
+        Executors.newCachedThreadPool { runnable ->
+            Thread(null, runnable, "luaj-bigstack", STACK_BYTES).apply { isDaemon = true }
+        }
+
+    val dispatcher: CoroutineDispatcher = pool.asCoroutineDispatcher()
+}
 
 /**
  * [在线音乐·插件] Lua 插件运行时。
@@ -29,7 +54,7 @@ class PluginRuntime(
     private val hostApi = PluginHostApi(context, manifest)
 
     /** 初始化：加载 main 脚本。require 通过内存 loader 解析（Lua 5.3→5.2 转写不落盘）。 */
-    suspend fun load(): OnlineResult<Unit> = withContext(Dispatchers.IO) {
+    suspend fun load(): OnlineResult<Unit> = withContext(LuaBigStack.dispatcher) {
         runCatching {
             val g = hostApi.createGlobals()
             // [V173·Lazer 全部加载失败根治] 旧实现把 Lua53Compat 转写结果**就地写回插件目录**，
@@ -72,7 +97,7 @@ class PluginRuntime(
 
     /** 调用插件 operation，返回 Lua table 转成的 Map<String, Any?>。 */
     suspend fun call(operation: String, args: Map<String, Any?> = emptyMap()): OnlineResult<Map<String, Any?>> =
-        withContext(Dispatchers.IO) {
+        withContext(LuaBigStack.dispatcher) {
             val g = globals ?: return@withContext OnlineResult.Error("插件未加载")
             runCatching {
                 val fn = if (pluginTable.istable()) pluginTable.get("call") else g.get("call")
