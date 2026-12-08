@@ -89,7 +89,10 @@ internal fun OnlineAccountsSection(
             titleText = source.displayName,
         ) {
             StandardRowValue(
-                if (loggedIn) "退出" else if (canLogin) "登录" else "不支持",
+                // [V202·文案歧义] 内置平台源（酷狗/酷我/QQ/咪咕）不需要登录也能搜索播放，
+                // 旧文案写「不支持」并整行置灰，看起来像"这个平台坏了/不能用"。
+                // 改为「免登录可用」，且行保持不可点击（本来就没有登录动作）。
+                if (loggedIn) "退出" else if (canLogin) "登录" else "免登录可用",
                 arrow = canLogin || loggedIn,
             )
         }

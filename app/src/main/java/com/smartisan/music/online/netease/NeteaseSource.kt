@@ -351,7 +351,10 @@ class NeteaseSource(private val context: Context) : OnlineSource {
     // ---- 播放直链（EAPI /api/song/enhance/player/url/v1） ----
     override suspend fun stream(track: OnlineTrack, quality: Int): OnlineResult<OnlineTrack> = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
-            put("ids", JSONArray().put(track.id))
+            // [V201·取流参数修复] 网易云 eapi 的 ids 必须是**字符串形式的 JSON 数组**
+            // （"ids":"[123]"），传真正的数组会被判「参数错误」（真机日志实证：
+            // topCode=400 firstCode=-999 msg=参数错误）。旧实现传 JSONArray 导致所有歌都取流失败。
+            put("ids", JSONArray().put(track.id).toString())
             put("level", "exhigh") // 极高音质，实际取决于账号权益
             put("encodeType", "mp3")
         }

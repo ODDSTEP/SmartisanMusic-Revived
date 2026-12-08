@@ -965,10 +965,15 @@ internal fun SettingsRootPage(
             // 旧版 DownloadQualitySection 写死 RowShape.Single → 在账号卡下面又开一张四角全圆的卡。
             val onlineSources by com.smartisan.music.online.SourceRegistry.sources.collectAsState()
             val accountRows = onlineSources.size
-            val totalRows = accountRows + 1
-            com.smartisan.music.online.ui.OnlineAccountsSection(extraRowsBelow = 1)
+            // [V203] 账号行 + 下载品质 + 取流中转 共用同一条 Top→Middle→Bottom 链
+            val totalRows = accountRows + 2
+            com.smartisan.music.online.ui.OnlineAccountsSection(extraRowsBelow = 2)
             com.smartisan.music.online.ui.DownloadQualitySection(
                 rowIndex = accountRows,
+                rowCount = totalRows,
+            )
+            com.smartisan.music.online.ui.TransitStreamSection(
+                rowIndex = accountRows + 1,
                 rowCount = totalRows,
             )
         }

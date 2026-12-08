@@ -143,7 +143,9 @@ internal fun AggregateSearchPage(
                         async(Dispatchers.IO) {
                             val outcome =
                                 runCatching {
-                                    withTimeoutOrNull(8_000) { src.search(q, 0) }
+                                    // [V203] 8s → 12s：真机国内网络下酷狗/酷我首包偶尔要 9~10s，
+                                    // 旧超时会把唯一能取流的源直接判死，页面只剩「播不了」的网易/QQ 结果。
+                                    withTimeoutOrNull(12_000) { src.search(q, 0) }
                                 }.getOrNull()
                             when (outcome) {
                                 null -> Triple(src, emptyList<OnlineTrack>(), "超时")
@@ -741,29 +743,45 @@ private fun sourceBadgeColors(platformKey: String): Pair<Color, Color> =
         else -> Color(0xFF7A808C) to Color(0xFFF0F1F3)
     }
 
-/** 匹配度：歌名全等 > 前缀 > 包含；歌手命中加权；高规格微加权；歌名越长（越不精确）轻微减分。 */
+/** 匹配度：歌手命中 > 歌名命中；高规格微加权；歌名越长（越不精确）轻微减分。 */
 internal fun relevanceScore(track: OnlineTrack, query: String): Int {
     fun norm(s: String) = s.lowercase().replace(Regex("[\\s·.,，()（）\\[\\]【】]"), "")
+    fun splitArtists(s: String): List<String> =
+        s.lowercase()
+            .split('、', '/', '&', ',', '，', '(', '（')
+            .map { norm(it) }
+            .filter { it.isNotEmpty() }
     val q = norm(query)
     if (q.isEmpty()) return 0
     val title = norm(track.title)
     val artist = norm(track.artist)
     val album = norm(track.album)
+    // [V201·排序权重修正] 歌手精确匹配必须是最高权重。
+    // 旧权重「歌名包含关键词 = 60 > 歌手完全等于 = 40」导致搜「李志」时，
+    // 「一花一世界（李志辉作品）」拿 60+25=85 分、李志本人的「她」只有 40 分，
+    // 前排全是名字像的人（真机截图实证）。现在歌手==搜索词 = 100，歌名含词只有 22。
+    //
+    // [V203·多人歌手] 「李志、乐队」这种合唱/组合，整串不等于「李志」，但拆开后有一个
+    // 歌手名精确命中。旧实现只做整串 startsWith/contains，会把这类结果压到 25 分。
+    val artistParts = splitArtists(track.artist)
     var score = 0
     score +=
         when {
-            title == q -> 100
-            title.startsWith(q) -> 80
-            title.contains(q) -> 60
+            artist == q -> 100
+            artistParts.any { it == q } -> 92
+            artist.startsWith(q) -> 55
+            artistParts.any { it.startsWith(q) } -> 48
+            artist.contains(q) -> 20
             else -> 0
         }
     score +=
         when {
-            artist == q -> 40
-            artist.contains(q) -> 25
+            title == q -> 60
+            title.startsWith(q) -> 40
+            title.contains(q) -> 22
             else -> 0
         }
-    if (album.contains(q)) score += 8
+    if (album.contains(q)) score += 6
     score +=
         when {
             track.hiRes -> 4
@@ -775,18 +793,61 @@ internal fun relevanceScore(track: OnlineTrack, query: String): Int {
     return score
 }
 
-/** 同一首判定（用于一键换源）：歌名归一化后相同/互相包含，且歌手有交集。 */
+/**
+ * 同一首判定（用于一键换源）。
+ *
+ * [V203·防串歌] 旧实现用「歌手字符串互相包含」判定，`李志` 会被 `李志辉` 包含 →
+ * 换源时把李志的歌换成李志辉的翻唱（用户反馈「搜李志出来李志辉」的同源问题）。
+ * 现在按分隔符拆成单个歌手名后**精确相等**才算命中；标题也要求长度接近，
+ * 双方都有时长时再校验差值 ≤ 8 秒，避免「她」和「她的睫毛」被判成同一首。
+ */
 internal fun sameSong(a: OnlineTrack, b: OnlineTrack): Boolean {
     fun norm(s: String) = s.lowercase().replace(Regex("[\\s·.,，()（）\\[\\]【】\\-]"), "")
+    fun splitArtists(s: String): List<String> =
+        s.lowercase()
+            .split('、', '/', '&', ',', '，', '(', '（')
+            .map { norm(it) }
+            .filter { it.isNotEmpty() }
     val at = norm(a.title)
     val bt = norm(b.title)
     if (at.isEmpty() || bt.isEmpty()) return false
-    if (at != bt && !at.contains(bt) && !bt.contains(at)) return false
-    val aa = norm(a.artist)
-    val ba = norm(b.artist)
-    if (aa.isEmpty() || ba.isEmpty()) return true
-    return aa.contains(ba) || ba.contains(aa)
+    // [V204·逆向 lx findMusic] 版本字符必须一致：Live/伴奏/翻唱/Remix/Demo/钢琴版…
+    // 旧实现只看歌名包含，`她` 与 `她（Live）` 会被判成同一首，换源直接播成现场版。
+    if (versionSignature(at) != versionSignature(bt)) return false
+    if (at != bt) {
+        // 包含关系只允许长度差 ≤ 4（「她」vs「她的睫毛」差 2 却不同曲，再靠时长兜底）
+        if (!at.contains(bt) && !bt.contains(at)) return false
+        if (kotlin.math.abs(at.length - bt.length) > 4) return false
+    }
+    if (a.durationMs > 0 && b.durationMs > 0 &&
+        kotlin.math.abs(a.durationMs - b.durationMs) > 8_000L
+    ) {
+        return false
+    }
+    val aParts = splitArtists(a.artist)
+    val bParts = splitArtists(b.artist)
+    if (aParts.isEmpty() || bParts.isEmpty()) return true
+    return aParts.any { it in bParts }
 }
+
+/**
+ * [V204·逆向 lx findMusic] 版本标记词表（取自 lx-music `versionChars.ts`，只保留低误判子集）。
+ * 用途：换源时要求两首歌的「版本签名」完全一致，避免把录音室版换成 Live/伴奏/翻唱/Remix。
+ */
+private val VERSION_MARKERS =
+    listOf(
+        "live", "concert", "现场", "演唱会", "巡演",
+        "instrumental", "karaoke", "伴奏", "纯音乐", "无人声", "消音",
+        "cover", "翻唱", "致敬",
+        "remix", "混音", "dj",
+        "demo", "小样",
+        "acoustic", "不插电",
+        "piano", "钢琴", "guitar", "吉他",
+        "slowed", "spedup", "nightcore", "加速", "变速",
+    )
+
+private fun versionSignature(normalizedTitle: String): Set<String> =
+    VERSION_MARKERS.filterTo(mutableSetOf()) { normalizedTitle.contains(it) }
 
 private fun formatDuration(ms: Long): String {
     if (ms <= 0) return ""

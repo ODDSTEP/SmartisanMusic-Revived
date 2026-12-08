@@ -21,7 +21,7 @@ Smartisan Music is one of the clearest expressions of that idea. Its turntable, 
 
 Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as its visual and interaction reference and rebuilds it with a modern Android stack. The interface is built entirely with Jetpack Compose and custom Smartisan components, preserving the original drawables, NinePatch assets, selectors, visual language, and layout proportions. Media scanning, background playback, queues, favorites, playlists, and persistence are rebuilt entirely on public Android APIs. The local side reads and plays audio stored on the device with no built-in content catalog; online music connects to third-party public sources only when the user opts in (see below), and the app itself operates no account system or media distribution service.
 
-> **Current version: 1.6.4 (versionCode 137)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats); development history: [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history).
+> **Current version: 1.6.5 (versionCode 138)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats); development history: [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history).
 >
 > This project was forked from an open-source reference project (whose release was **0.3.0**) and rebuilds the interface and playback pipeline on top of it. See **[CHANGELOG.md](CHANGELOG.md)** for user-visible changes in each release.
 
@@ -63,11 +63,13 @@ Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as i
 
 ## Online music
 
-Beyond local playback, the app offers full **online music** capabilities, entered from "More → Online music". Native sources (Bilibili, NetEase) are written in Kotlin and ship with the app — no download from a market is needed. A Lazer-compatible community Lua plugin market is also available.
+Beyond local playback, the app offers full **online music** capabilities, entered from "More → Online music". Native sources (Bilibili, NetEase, Kugou, Kuwo, QQ Music, Migu) are written in Kotlin and ship with the app — no download from a market is needed. A Lazer-compatible community Lua plugin market and cross-source aggregate search are also available.
 
-- **Two native sources**: Bilibili and NetEase Cloud Music, both with search, QR-code login (or Cookie paste), playlists, favorites, online streaming, and favorites management (add / edit / delete).
+- **Multiple native sources**: Bilibili, NetEase Cloud Music, Kugou, Kuwo, QQ Music and Migu. NetEase/Bilibili support QR-code or Cookie login, playlists and favorites; Kugou/Kuwo/QQ/Migu work without login, and Kugou, Kuwo, Migu and QQ have built-in stream resolution.
+- **Aggregate search**: queries every source except Bilibili concurrently, ranks by artist/title relevance, and plays each result through its own source. On failure it retries the same platform's backup route first, then looks for the same song on another source, reporting "Playing from X" honestly.
+- **Stream fallback**: when a source fails, the app tries that platform's official backup endpoints; Settings → Online music also offers a "stream relay" field for an optional third-party source server.
 - **Timed subtitle lyrics**: when playing a Bilibili video, its subtitle `from` timestamps are converted to `[mm:ss.xx]` and highlighted line-by-line on the full player, matching Bilibili's "listen to video" feature; videos without subtitles still play, just without lyrics.
-- **Online lyrics pipeline**: online tracks automatically resolve their source to fetch lyrics, sharing the same line-by-line / word-by-word renderer as embedded local lyrics.
+- **Online lyrics pipeline**: online tracks automatically resolve lyrics through their source (NetEase, Kugou and Kuwo are built in), sharing the same renderer as embedded local lyrics.
 - **Online playback bridge**: concurrent stream fetching with order-preserving mapping, stale-request dropping, explicit errors instead of silently skipping songs, and in-place replacement when adding to the queue — fixes "tap A, play B" and "added to queue but queue is empty".
 - **Stream cache**: online audio streams are cached on disk so repeat plays don't re-fetch.
 - **Plugin market**: lists Lazer-compatible community Lua plugins; native source code can be viewed in-app through `SourceRepoPage`'s embedded WebView instead of an external browser.

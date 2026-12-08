@@ -7,6 +7,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.smartisan.music.diagnostics.AppLog
+import com.smartisan.music.online.builtin.StreamFallbackChain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -266,14 +267,27 @@ object OnlinePlaybackBridge {
         val ready = when (streamed) {
             is OnlineResult.Success -> streamed.data
             is OnlineResult.Error -> {
-                // 曲目自带稳定直链时兜底，否则跳过该首
-                if (!track.streamUrl.isNullOrEmpty()) track else {
-                    AppLog.state("OnlineBridge", "在线入队-取流失败跳过", "OnlinePlaybackBridge", mapOf(
-                        "src" to source.sourceId, "idx" to originalIndex, "trackId" to track.id,
-                        "reason" to streamed.reason,
-                    ))
-                    AppLog.w(TAG, "跳过无法获取流的曲目: ${track.title} (${streamed.reason})")
-                    return null
+                // [V203·仿玉宁熙取流链] 主源失败后先走「同平台多线路兜底」：
+                // 网易旧接口/外链、酷我车载、QQ vkey、用户自定义中转。
+                // 拿到直链就照常入队，不把用户丢给「换一首歌」。
+                val fallback = StreamFallbackChain.resolve(context, track, 0)
+                when {
+                    fallback != null ->
+                        track.copy(
+                            streamUrl = fallback.url,
+                            headers = emptyList(),
+                            streamMime = fallback.mime,
+                        )
+                    // 曲目自带稳定直链时兜底，否则跳过该首
+                    !track.streamUrl.isNullOrEmpty() -> track
+                    else -> {
+                        AppLog.state("OnlineBridge", "在线入队-取流失败跳过", "OnlinePlaybackBridge", mapOf(
+                            "src" to source.sourceId, "idx" to originalIndex, "trackId" to track.id,
+                            "reason" to streamed.reason,
+                        ))
+                        AppLog.w(TAG, "跳过无法获取流的曲目: ${track.title} (${streamed.reason})")
+                        return null
+                    }
                 }
             }
         }

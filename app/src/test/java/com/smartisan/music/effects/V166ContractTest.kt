@@ -80,9 +80,14 @@ class V166ContractTest {
 
     @Test
     fun `理解记忆须记录分享铺满底部设计`() {
-        val mainDoc = File("../../锤子音乐-资料中心/③给开发者看-理解记忆/锤子音乐-理解记忆（错题集+流水线+复盘主线）.md")
-        assertTrue("须有自带理解记忆主文档", mainDoc.exists())
-        val c = mainDoc.readText()
+        // 本沙箱文档在「交接文档/」，旧目录仅作兼容回退。
+        val mainDoc =
+            listOf(
+                File("../交接文档/锤子音乐-理解记忆（错题集+流水线+复盘主线）.md"),
+                File("../../锤子音乐-资料中心/③给开发者看-理解记忆/锤子音乐-理解记忆（错题集+流水线+复盘主线）.md"),
+            ).firstOrNull { it.exists() }
+        assertTrue("须有自带理解记忆主文档", mainDoc != null)
+        val c = mainDoc!!.readText()
         assertTrue("须记录菜单铺满设计", c.contains("铺满"))
         assertTrue("须记录设计被用户认可", c.contains("分享") && c.contains("满宽底栏"))
     }

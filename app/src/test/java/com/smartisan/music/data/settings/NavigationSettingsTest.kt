@@ -38,6 +38,8 @@ class NavigationSettingsTest {
                 MusicDestination.Genre,
                 MusicDestination.LovedSongs,
                 MusicDestination.Folder,
+                // [V195] 聚合搜索默认在「更多 → 页面」
+                MusicDestination.AggregateSearch,
             ),
             layout.overflowDestinations,
         )
@@ -142,6 +144,7 @@ class NavigationSettingsTest {
                 MusicDestination.Genre,
                 MusicDestination.Folder,
                 MusicDestination.LovedSongs,
+                MusicDestination.AggregateSearch,
             ),
             overflowMove.overflowDestinations,
         )

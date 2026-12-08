@@ -39,7 +39,8 @@ class V153ContractTest {
     @Test
     fun `收藏夹列表去掉自造淡蓝圆角卡片`() {
         val src = read("java/com/smartisan/music/online/ui/OnlinePlatformPage.kt")
-        val row = src.substringAfter("private fun CollectionRow", "")
+        // [V198] CollectionRow 从 private 提为 internal 供更多页复用。
+        val row = src.substringAfter("fun CollectionRow", "")
         assertTrue("收藏夹行须用标准列表行背景", row.contains(".themedListRowBackground(pressed = pressed)"))
         assertTrue("不得再有自造圆角卡片背景", !row.contains("RoundedCornerShape"))
     }

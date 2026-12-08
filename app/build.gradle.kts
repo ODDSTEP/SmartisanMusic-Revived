@@ -49,8 +49,9 @@ android {
         // [V176] 弹窗结构纠正：底部=标题栏(上圆角)+直角内容；居中=灰卡(四角圆)+白直角内容。
         // [V177] 卡片圆角治理：同卡多项 RowShape.at；档位组首尾圆角。
         // [V178] 在线卡片统一标准卡/输入法焦点根治/编辑收藏夹保存入口修复。
-        versionCode = 137
-        versionName = "1.6.4"
+        // [V205] 取流兜底链 + LX 全源逆向：酷狗 v5 签名、咪咕签名与取流、酷狗/酷我歌词、换源版本一致性。
+        versionCode = 138
+        versionName = "1.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"

@@ -31,12 +31,14 @@ class AggregateSearchRankingTest {
     }
 
     @Test
-    fun `歌手命中加权但不超过歌名全等`() {
+    fun `歌手精确命中必须高于歌名命中`() {
+        // [V201] 用户实测：搜「李志」时「李志辉」霸屏，根因是歌名权重压过歌手。
+        // 现在歌手==搜索词 = 100，歌名==搜索词 = 60，歌手优先。
         val q = "周杰伦"
         val artistHit = relevanceScore(track("七里香", "周杰伦"), q)
         val titleHit = relevanceScore(track("周杰伦", "某人"), q)
-        assertTrue(titleHit > artistHit)
-        assertTrue(artistHit > 0)
+        assertTrue(artistHit > titleHit)
+        assertTrue(titleHit > 0)
     }
 
     @Test
@@ -48,9 +50,10 @@ class AggregateSearchRankingTest {
     }
 
     @Test
-    fun `同曲判定接受歌名歌手一致`() {
+    fun `同曲判定接受歌名歌手一致但拒绝不同版本`() {
         assertTrue(sameSong(track("晴天", "周杰伦"), track("晴天", "周杰伦")))
-        assertTrue(sameSong(track("晴天", "周杰伦"), track("晴天（现场版）", "周杰伦")))
+        // [V204] 现场版不是录音室版，换源不能串版本（与 V204ContractTest 同口径）
+        assertFalse(sameSong(track("晴天", "周杰伦"), track("晴天（现场版）", "周杰伦")))
     }
 
     @Test

@@ -64,11 +64,11 @@ class V185ContractTest {
     }
 
     @Test
-    fun `长歌词双语字幕自动换行`() {
+    fun `长歌词双语字幕完整换行`() {
         val src = read("java/com/smartisan/music/ui/playback/PlaybackPanels.kt")
-        assertTrue("歌词须允许两行", src.contains("maxLines = 2"))
-        assertTrue("须有换行行高常量", src.contains("PlaybackLyricsWrappedRowHeight = 44.dp"))
-        assertTrue("长句须按字数估算双行", src.contains("text.length > 16"))
+        // [V197] 用户要求长句完整换行，不再用 maxLines=2 省略；这里改为锁定新口径。
+        assertTrue("歌词须完整换行（maxLines = Int.MAX_VALUE）", src.contains("maxLines = Int.MAX_VALUE"))
+        assertFalse("不得回到按字数估算双行", src.contains("text.length > 16"))
     }
 
     @Test

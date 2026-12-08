@@ -33,7 +33,12 @@ class V179ContractTest {
         assertTrue("须有统一的 collectionSubtitle", comp.contains("fun collectionSubtitle"))
         assertTrue("副标题须用「 · 」分隔", comp.contains(" · "))
         listOf("online/ui/OnlinePlatformPage.kt", "online/ui/PlatformDetailPage.kt").forEach { f ->
-            assertTrue("$f 须使用 collectionSubtitle", read("java/com/smartisan/music/$f").contains("collectionSubtitle("))
+            // [V198] PlatformDetailPage 改为复用 CollectionRow，副标题由该组件统一处理。
+            val src = read("java/com/smartisan/music/$f")
+            assertTrue(
+                "$f 须使用 collectionSubtitle 或复用 CollectionRow",
+                src.contains("collectionSubtitle(") || src.contains("CollectionRow("),
+            )
         }
     }
 

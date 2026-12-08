@@ -104,9 +104,25 @@ class PluginRuntime(
                 if (fn.isnil()) return@withContext OnlineResult.Error("插件未导出 call")
                 val luaArgs = LuaTable()
                 args.forEach { (k, v) -> luaArgs.set(k, toLua(v)) }
-                val result = fn.call(LuaValue.valueOf(operation), luaArgs)
+                // [V202·插件栈溢出定位] 分段打点：下次日志能直接区分是「VM 执行 Lua」溢出
+                // 还是「结果转 Kotlin」溢出。历史上只打一行"调用失败"，8MB 栈仍溢出（9227KB）
+                // 说明是深层/无界递归，必须知道发生在哪一段。
+                AppLog.i("PluginRuntime", "call[${manifest.id}] 开始 op=$operation 参数=${args.size}")
+                val result =
+                    try {
+                        fn.call(LuaValue.valueOf(operation), luaArgs)
+                    } catch (e: StackOverflowError) {
+                        AppLog.w(
+                            "PluginRuntime",
+                            "call[${manifest.id}] VM 执行阶段栈溢出 op=$operation（脚本内部递归，非参数/结果转换）",
+                        )
+                        throw e
+                    }
+                AppLog.i("PluginRuntime", "call[${manifest.id}] VM 返回 op=$operation type=${result.type()}")
                 if (result is LuaTable) {
-                    OnlineResult.Success(fromLua(result))
+                    val mapped = fromLuaSafe(result)
+                    AppLog.i("PluginRuntime", "call[${manifest.id}] 转换完成 op=$operation 键数=${mapped.size}")
+                    OnlineResult.Success(mapped)
                 } else if (result.isnil()) {
                     // [1.4.47·扫码容错] 插件未实现该 operation 返回 nil（如酷狗早期 qrKey），
                     // 交给上层判空给友好提示，不再抛"插件返回值非法"。
@@ -141,9 +157,24 @@ class PluginRuntime(
             val pair: Varargs = t.next(k)
             if (pair.arg1().isnil()) break
             k = pair.arg1()
-            out[k.tojstring()] = fromLuaAny(pair.arg(2))
+            out[k.tojstring()] = fromLuaAny(pair.arg(2), 0, HashSet())
         }
         return out
+    }
+
+    /**
+     * [V202·循环引用防护] 带深度上限与祖先节点检测的转换。
+     *
+     * Lazer 的 song/album 对象常把 source/self 字段指回自身，旧的无限递归会直接
+     * StackOverflowError（真机日志 `stack size 9227KB` 的来源之一）。这里：
+     * - 深度超过 [MAX_DEPTH] 直接返回 null（宁可少字段，也不让整次调用崩）
+     * - 祖先集合里出现过的 table 视为环，返回 null
+     */
+    private fun fromLuaSafe(t: LuaTable): Map<String, Any?> =
+        (fromLuaAny(t, 0, HashSet()) as? Map<String, Any?>) ?: emptyMap()
+
+    private companion object {
+        const val MAX_DEPTH = 24
     }
 
     /**
@@ -151,30 +182,49 @@ class PluginRuntime(
      * 对象型转 Map——Lazer 官方插件的 describe.providers / search.songs / capabilities
      * 都是数组，必须转 List，否则 PluginSource 的 `as? List<*>` 全部落空。
      */
-    private fun fromLuaAny(v: LuaValue): Any? = when {
+    private fun fromLuaAny(
+        v: LuaValue,
+        depth: Int = 0,
+        seen: MutableSet<LuaValue> = HashSet(),
+    ): Any? = when {
         v.isnil() -> null
         v.isboolean() -> v.toboolean()
         v.isnumber() -> v.todouble()
         v.isstring() -> v.tojstring()
         v.istable() -> {
+            if (depth >= MAX_DEPTH) return null
             val t = v.checktable()
-            var k: LuaValue = LuaValue.NIL
-            var maxIndex = 0
-            var count = 0
-            var hasNonNumeric = false
-            while (true) {
-                val pair: Varargs = t.next(k)
-                if (pair.arg1().isnil()) break
-                k = pair.arg1()
-                count++
-                if (k.isnumber() && k.todouble() == Math.floor(k.todouble()) && k.todouble() >= 1) {
-                    maxIndex = maxIndex.coerceAtLeast(k.toint())
-                } else hasNonNumeric = true
-            }
-            if (!hasNonNumeric && maxIndex > 0 && count == maxIndex) {
-                (1..maxIndex).map { i -> fromLuaAny(t.get(i)) }
-            } else {
-                fromLua(t)
+            // 环检测：同一个 table 在祖先链上已出现过 → 直接截断
+            if (!seen.add(t)) return null
+            try {
+                var k: LuaValue = LuaValue.NIL
+                var maxIndex = 0
+                var count = 0
+                var hasNonNumeric = false
+                while (true) {
+                    val pair: Varargs = t.next(k)
+                    if (pair.arg1().isnil()) break
+                    k = pair.arg1()
+                    count++
+                    if (k.isnumber() && k.todouble() == Math.floor(k.todouble()) && k.todouble() >= 1) {
+                        maxIndex = maxIndex.coerceAtLeast(k.toint())
+                    } else hasNonNumeric = true
+                }
+                if (!hasNonNumeric && maxIndex > 0 && count == maxIndex) {
+                    (1..maxIndex).map { i -> fromLuaAny(t.get(i), depth + 1, seen) }
+                } else {
+                    val out = mutableMapOf<String, Any?>()
+                    var kk: LuaValue = LuaValue.NIL
+                    while (true) {
+                        val pair: Varargs = t.next(kk)
+                        if (pair.arg1().isnil()) break
+                        kk = pair.arg1()
+                        out[kk.tojstring()] = fromLuaAny(pair.arg(2), depth + 1, seen)
+                    }
+                    out
+                }
+            } finally {
+                seen.remove(t)
             }
         }
         else -> v.tojstring()

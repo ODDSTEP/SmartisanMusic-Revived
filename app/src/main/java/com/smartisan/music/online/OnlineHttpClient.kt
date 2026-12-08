@@ -89,6 +89,41 @@ object OnlineHttpClient {
         )
     }
 
+    /**
+     * [V203·取流兜底] HEAD 探测：只拿状态码/Content-Type，不读 body。
+     *
+     * 用途：中转接口/外链常常直接 302 到音频文件，用 GET 会把整首歌（几 MB）读进内存；
+     * HEAD 只握手一次就能判断「这条线路到底能不能播」。OkHttp 默认跟随重定向，
+     * 所以最终响应的 Content-Type 就是音频本身的类型。
+     */
+    suspend fun head(
+        url: String,
+        headers: List<String> = emptyList(),
+        referer: String? = null,
+    ): OnlineResult<Response> = withContext(Dispatchers.IO) {
+        runCatching {
+            val builder = Request.Builder().url(url).header("User-Agent", DEFAULT_UA)
+            referer?.let { builder.header("Referer", it) }
+            headers.forEach { h ->
+                val idx = h.indexOf(':')
+                if (idx > 0) builder.header(h.substring(0, idx).trim(), h.substring(idx + 1).trim())
+            }
+            val resp = client.newCall(builder.head().build()).execute()
+            resp.use {
+                Response(it.code, "", it.headers.toMultimap())
+            }
+        }.fold(
+            onSuccess = { r ->
+                if (r.code in 200..299) OnlineResult.Success(r)
+                else OnlineResult.Error("HTTP ${r.code}")
+            },
+            onFailure = { e ->
+                AppLog.w(TAG, "HEAD 失败 host=${hostOf(url)}: ${e.message}")
+                OnlineResult.Error(e.message ?: "网络错误")
+            },
+        )
+    }
+
     /** 仅取 host 用于日志，避免把整条带 token/签名的 URL 写进日志。 */
     internal fun hostOf(url: String): String = runCatching {
         java.net.URI(url).host ?: url.substringAfter("//").substringBefore('/')

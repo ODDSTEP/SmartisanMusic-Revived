@@ -83,15 +83,15 @@ class V163ContractTest {
     }
 
     @Test
-    fun `转码缓存项迁入关于卡片`() {
-        assertTrue("关于卡片 AboutSectionRows 须含转码缓存行",
-            about.contains("R.string.transcode_cache"))
-        assertTrue("关于卡片须有转码缓存清理确认", about.contains("transcode_cache_clear_confirm"))
-        assertTrue("诊断卡片不得再含转码缓存项",
-            !settings.contains("R.string.transcode_cache"))
+    fun `转码缓存项迁入播放引擎卡片`() {
+        // [V193] 用户要求从「关于」搬到播放引擎卡片、放在引擎选项下面。
+        assertTrue("设置根页须含转码缓存行", settings.contains("R.string.transcode_cache"))
+        assertTrue("须有转码缓存清理确认", settings.contains("transcode_cache_clear_confirm"))
+        assertTrue("关于页不得再含转码缓存项", !about.contains("R.string.transcode_cache"))
         // [V170] 新增「联系开发者」；「支持开发者」可被用户永久关闭，rowCount 随两件事变化。
-        assertTrue("关于卡片行数须含转码缓存+赞助行+联系开发者（V170 常规7行/关闭赞助后6行）",
-            about.contains("val rowCount = 6 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)"))
+        // [V193] 转码缓存移出后基数由 6 降为 5（常规 6 行 / 关闭赞助后 5 行）。
+        assertTrue("关于卡片行数须含赞助行+联系开发者（V193 后常规6行/关闭赞助后5行）",
+            about.contains("val rowCount = 5 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)"))
         assertTrue("关于卡片须含联系开发者行", about.contains("R.string.contact_developer"))
     }
 

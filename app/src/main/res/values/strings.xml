@@ -505,6 +505,10 @@
     <string name="online_view_uploader">查看UP主</string>
     <string name="download">下载</string>
     <string name="download_quality">下载品质</string>
+    <string name="transit_stream">取流中转</string>
+    <string name="transit_stream_summary">平台取流失败时的兜底接口</string>
+    <string name="transit_stream_desc">平台取流失败时按顺序尝试。一行一个：可填完整 URL 模板（支持 {platform}、{id}、{title}、{artist}、{quality}），也可直接填 LX 音源服务器根地址（如 http://host:9763|密钥），App 会按 /url/{源}/{id}/{品质} 自动请求。以 # 开头的行会被忽略。</string>
+    <string name="transit_stream_hint">https://example.com/api?source={platform}&amp;id={id}</string>
     <string name="download_started">开始下载</string>
     <string name="online_view_uploader_unavailable">无法获取UP主信息</string>
     <string name="online_search_in_collection">搜索本收藏夹</string>
