@@ -24,6 +24,10 @@ object OnlineHttpClient {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            // [V218] 整个调用的总上限：connect/read 只能约束单段，DNS 解析卡住时两者都不生效
+            // （插件源的 host.http 是 runBlocking 同步调用，线程一旦卡死连协程取消都进不来）。
+            // 30s 覆盖 DNS + 连接 + 传输，超时即抛 IOException，让上层拿到明确失败而不是无限等待。
+            .callTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 

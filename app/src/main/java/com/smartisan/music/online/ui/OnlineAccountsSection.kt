@@ -190,7 +190,14 @@ internal fun OnlinePluginManageSection() {
     }
     var confirmUninstall by remember { mutableStateOf<com.smartisan.music.online.plugin.PluginManifest?>(null) }
 
-    if (installed.isEmpty()) {
+    // [V220] 被用户卸载过的内置插件：给一条恢复入口，否则卸掉就再也装不回来（只能清数据）。
+    val removedBundled =
+        remember(refresh) {
+            com.smartisan.music.online.SourceBootstrap.BUNDLED_PLUGINS
+                .filter { com.smartisan.music.online.plugin.PluginManager.isRemoved(appCtx, it) }
+        }
+
+    if (installed.isEmpty() && removedBundled.isEmpty()) {
         OnlineHintText("未安装插件。原生平台已内置；插件可在「在线音乐」页的市场安装。")
         return
     }
@@ -236,10 +243,51 @@ internal fun OnlinePluginManageSection() {
         }
     }
 
+    if (removedBundled.isNotEmpty()) {
+        val restoreRef = remember { MutableInteractionSource() }
+        SettingsRow(
+            R.string.online_plugin_manage, // 占位；titleText 非空优先
+            removedBundled.joinToString("、") {
+                com.smartisan.music.online.SourceBootstrap.BUNDLED_PLUGIN_LABELS[it] ?: it
+            } + " · 已卸载",
+            RowShape.at(installed.size, installed.size + 1),
+            true,
+            restoreRef,
+            Modifier,
+            titleText = "恢复内置插件",
+        ) {
+            BasicText(
+                "恢复",
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    scope.launch {
+                        com.smartisan.music.online.plugin.PluginManager.restoreBundled(
+                            appCtx,
+                            com.smartisan.music.online.SourceBootstrap.BUNDLED_PLUGINS,
+                        )
+                        com.smartisan.music.online.SourceBootstrap.registerEnabledPlugins(appCtx)
+                        refresh++
+                    }
+                }.padding(horizontal = 8.dp, vertical = 4.dp),
+                style = settingsTextStyle(summary = true)
+                    .copy(color = smartisanStateColor(R.color.blue_btn_text_color_selector)),
+                maxLines = 1,
+            )
+        }
+    }
+
     confirmUninstall?.let { m ->
         OnlineConfirmDialog(
             title = "卸载插件",
-            message = "确定卸载「${m.name}」？本地凭据一并清除。",
+            message =
+                if (m.id in com.smartisan.music.online.SourceBootstrap.BUNDLED_PLUGINS) {
+                    "确定卸载「${m.name}」？它是随包内置的源，卸载后不会随重启自动恢复，" +
+                        "需要时可在本页底部「恢复内置插件」找回。"
+                } else {
+                    "确定卸载「${m.name}」？本地凭据一并清除。"
+                },
             confirmLabel = "卸载",
             onConfirm = {
                 com.smartisan.music.online.plugin.PluginManager.uninstall(appCtx, m.id)

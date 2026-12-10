@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.smartisan.music.R
 import com.smartisan.music.data.favorite.FavoriteSongsRepository
 import com.smartisan.music.data.settings.DownloadQualityStore
+import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.online.OnlineDownloadManager
 import com.smartisan.music.online.OnlinePlaybackBridge
 import com.smartisan.music.online.OnlineResult
@@ -57,13 +58,18 @@ import com.smartisan.music.ui.components.smartisanClick
 import com.smartisan.music.ui.components.smartisanMarquee
 import com.smartisan.music.ui.components.smartisanTextSize
 import com.smartisan.music.ui.theme.themedListRowBackground
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * [V218] 聚合搜索的全局收工时间：到点就把已拿到的结果上屏，剩下的标「超时」。
+ * 必须大于单个源的超时余量（酷狗/酷我首包 9~10s），但不能无限等插件源的阻塞请求。
+ */
+private const val AGGREGATE_GLOBAL_DEADLINE_MS = 15_000L
+
+/** [V203] 8s → 12s：真机国内网络下酷狗/酷我首包偶尔要 9~10s，旧超时会把唯一能取流的源直接判死。 */
+private const val AGGREGATE_PER_SOURCE_TIMEOUT_MS = 12_000L
 
 /**
  * [V195·聚合搜索] 一级页面：把 App 内各在线源（原生 + 插件，**排除哔哩哔哩**）的同一关键词
@@ -119,6 +125,8 @@ internal fun AggregateSearchPage(
     val favoriteIds by favoriteRepository.observeFavoriteIds().collectAsState(initial = emptySet())
     var loading by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    // [V218] 已完成源数，只用于 loading 文案上的进度提示。
+    var searchedCount by remember { mutableIntStateOf(0) }
     var playingKey by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf("") }
 
@@ -134,47 +142,68 @@ internal fun AggregateSearchPage(
             results = emptyList()
             failures = emptyList()
             notice = ""
-            // 新一次搜索从头展示；但切页返回不再触发（runSearch 只在用户点搜索时调用）。
-            runCatching { resultListState.scrollToItem(0) }
+            searchedCount = 0
+            // [V219·真因] 这里绝对不能调 scrollToItem：它要等 LazyColumn 真正完成一次布局才返回，
+            // 而它前面刚把 results 清空 —— 列表已经切到「正在搜索」分支、根本没被组合出来，
+            // 于是这个挂起永远不返回，后面的并发请求一个都发不出去。
+            // 现象就是「一直正在搜索 N 个源…」，而且日志里 0 条 HTTP、0 条插件 op=search。
+            // requestScrollToItem 只登记一个待滚动位置、立即返回，列表出现后下一次测量自动生效。
+            resultListState.requestScrollToItem(0)
             val targets = searchSources
             if (targets.isEmpty()) {
                 loading = false
                 notice = "没有可用的搜索源（哔哩哔哩不参与聚合）"
                 return@launch
             }
-            val outcomes =
-                coroutineScope {
-                    targets.map { src ->
-                        async(Dispatchers.IO) {
-                            val outcome =
-                                runCatching {
-                                    // [V203] 8s → 12s：真机国内网络下酷狗/酷我首包偶尔要 9~10s，
-                                    // 旧超时会把唯一能取流的源直接判死，页面只剩「播不了」的网易/QQ 结果。
-                                    withTimeoutOrNull(12_000) { src.search(q, 0) }
-                                }.getOrNull()
-                            when (outcome) {
-                                null -> Triple(src, emptyList<OnlineTrack>(), "超时")
-                                is OnlineResult.Success ->
-                                    Triple(src, outcome.data.tracks, null)
-                                is OnlineResult.Error ->
-                                    Triple(src, emptyList<OnlineTrack>(), outcome.reason)
-                                else -> Triple(src, emptyList<OnlineTrack>(), "失败")
-                            }
+            // [V218] 边完成边渲染，最多等 GLOBAL_DEADLINE_MS；不再 awaitAll 等最慢的源。
+            // 旧实现的问题：插件源走不可取消的 blocking HTTP，一个源卡住整页永远转圈。
+            val accumulated = mutableListOf<OnlineTrack>()
+            val failed = mutableListOf<String>()
+            val answered = mutableSetOf<String>()
+            val channel =
+                streamSourceOutcomes(targets, AGGREGATE_GLOBAL_DEADLINE_MS) { src ->
+                    val startedAt = System.currentTimeMillis()
+                    val raw =
+                        runCatching {
+                            withTimeoutOrNull(AGGREGATE_PER_SOURCE_TIMEOUT_MS) { src.search(q, 0) }
+                        }.getOrNull()
+                    val outcome =
+                        when (raw) {
+                            null -> SourceSearchOutcome(error = "超时")
+                            is OnlineResult.Success -> SourceSearchOutcome(tracks = raw.data.tracks)
+                            is OnlineResult.Error -> SourceSearchOutcome(error = raw.reason)
+                            else -> SourceSearchOutcome(error = "失败")
                         }
-                    }.awaitAll()
+                    AppLog.i(
+                        "AggregateSearch",
+                        "${src.displayName} q=$q 条数=${outcome.tracks.size} " +
+                            "错误=${outcome.error ?: "-"} 耗时=${System.currentTimeMillis() - startedAt}ms",
+                    )
+                    outcome
                 }
-            val merged =
-                outcomes.flatMap { it.second }
-                    .sortedByDescending { relevanceScore(it, q) }
-            results = merged
-            failures =
-                outcomes.mapNotNull { (src, _, err) ->
-                    err?.let { "${src.displayName} 暂不可用（$it）" }
-                }
-            loading = false
-            if (merged.isEmpty() && failures.isEmpty()) {
-                notice = "没有搜索到结果"
+            for ((src, outcome) in channel) {
+                answered += src.sourceId
+                searchedCount = answered.size
+                accumulated += outcome.tracks
+                outcome.error?.let { failed += "${src.displayName} 暂不可用（$it）" }
+                results = accumulated.sortedByDescending { relevanceScore(it, q) }
+                failures = failed.toList()
             }
+            // 到 deadline 还没回的源：如实标注超时，不让它们把整页卡在转圈状态。
+            targets.filter { it.sourceId !in answered }.forEach {
+                failed += "${it.displayName} 暂不可用（超时）"
+            }
+            failures = failed.toList()
+            loading = false
+            searchedCount = 0
+            notice =
+                when {
+                    results.isNotEmpty() && answered.size < targets.size ->
+                        "已显示 ${results.size} 条；${targets.size - answered.size} 个源超时未返回"
+                    results.isEmpty() && failures.isEmpty() -> "没有搜索到结果"
+                    results.isEmpty() -> "全部源都失败了，原因见下方"
+                    else -> ""
+                }
         }
     }
 
@@ -229,7 +258,11 @@ internal fun AggregateSearchPage(
             for (src in searchSources) {
                 if (src.sourceId in tried) continue
                 notice = "正在从${src.displayName}寻找同一首…"
-                val searched = runCatching { src.search(query, 0) }.getOrNull()
+                // [V218] 换源时的再搜也要有上限：插件源是阻塞调用，没有超时会卡在「正在从 X 寻找…」。
+                val searched =
+                    runCatching {
+                        withTimeoutOrNull(AGGREGATE_PER_SOURCE_TIMEOUT_MS) { src.search(query, 0) }
+                    }.getOrNull()
                 if (searched !is OnlineResult.Success) continue
                 val best =
                     searched.data.tracks
@@ -464,7 +497,8 @@ internal fun AggregateSearchPage(
             loading -> {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     BasicText(
-                        "正在搜索 ${searchSources.size} 个源…",
+                        "正在搜索 ${searchSources.size} 个源…" +
+                            if (searchedCount > 0) "（已完成 $searchedCount）" else "",
                         style =
                             TextStyle(
                                 color = colorResource(R.color.setting_item_summary_text_color),

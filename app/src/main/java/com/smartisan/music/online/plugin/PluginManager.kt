@@ -23,6 +23,8 @@ object PluginManager {
     private const val TAG = "PluginManager"
     private const val PREF = "plugin_settings"
     private const val KEY_ENABLED_PREFIX = "enabled_"
+    /** [V220] 「用户主动卸载过」标记：内置插件卸载后不再随启动复活。 */
+    private const val KEY_REMOVED_PREFIX = "removed_"
 
     private val _installed = MutableStateFlow<List<PluginManifest>>(emptyList())
     val installed: StateFlow<List<PluginManifest>> = _installed
@@ -36,6 +38,10 @@ object PluginManager {
         context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
     fun isEnabled(context: Context, id: String): Boolean = prefs(context).getBoolean("$KEY_ENABLED_PREFIX$id", true)
+
+    /** [V220] 该插件是否被用户主动卸载过（内置插件据此跳过 assets 释放）。 */
+    fun isRemoved(context: Context, id: String): Boolean =
+        prefs(context).getBoolean("$KEY_REMOVED_PREFIX$id", false)
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
         prefs(context).edit().putBoolean("$KEY_ENABLED_PREFIX$id", enabled).apply()
@@ -112,6 +118,8 @@ object PluginManager {
                     return@withContext InstallResult.Failure("插件安装失败")
                 }
                 setEnabled(context, manifest.id, true)
+                // [V220] 重新安装 = 撤销「已卸载」标记，否则内置插件下次冷启动仍会被跳过
+                prefs(context).edit().remove("$KEY_REMOVED_PREFIX${manifest.id}").apply()
                 refreshInstalled(context)
                 AppLog.i(TAG, "插件已安装: ${manifest.id} v${manifest.version}")
                 InstallResult.Success(manifest)
@@ -121,10 +129,20 @@ object PluginManager {
             }
         }
 
-    /** 卸载插件。 */
+    /**
+     * 卸载插件。
+     *
+     * [V220·卸载不生效根治] 旧实现只删目录，而 `installBundled()` 每次冷启动都会把 assets 里的
+     * 内置插件重新复制回来（`if (dest.exists()) return`，目录被删了就当没装过），
+     * 用户看到的就是「卸载了重启又出现」。现在卸载会落一个 removed 标记，内置源释放时跳过。
+     */
     fun uninstall(context: Context, id: String) {
         pluginDir(context, id).deleteRecursively()
-        prefs(context).edit().remove("$KEY_ENABLED_PREFIX$id").apply()
+        prefs(context)
+            .edit()
+            .remove("$KEY_ENABLED_PREFIX$id")
+            .putBoolean("$KEY_REMOVED_PREFIX$id", true)
+            .apply()
         refreshInstalled(context)
     }
 
@@ -136,6 +154,8 @@ object PluginManager {
     suspend fun installBundled(context: Context, assetNames: List<String>) =
         withContext(Dispatchers.IO) {
             assetNames.forEach { name ->
+                // [V220] 用户卸载过就别再放回来
+                if (isRemoved(context, name)) return@forEach
                 val dest = File(pluginsDir(context), name)
                 if (dest.exists()) return@forEach
                 runCatching {
@@ -145,6 +165,12 @@ object PluginManager {
             }
             refreshInstalled(context)
         }
+
+    /** [V220] 恢复被用户卸载的内置插件：清掉 removed 标记后重新释放。 */
+    suspend fun restoreBundled(context: Context, assetNames: List<String>) {
+        assetNames.forEach { prefs(context).edit().remove("$KEY_REMOVED_PREFIX$it").apply() }
+        installBundled(context, assetNames)
+    }
 
     /** 递归复制 assets 目录树到目标目录。 */
     private fun copyAssetTree(context: Context, assetPath: String, destDir: File) {

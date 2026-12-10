@@ -25,12 +25,35 @@ object SourceBootstrap {
      * 它们随 App 发布、开箱即用，用户无需从市场安装——这就是"原生化"的交付形态：
      * 所有平台内置可用，同时仍保留 Lazer 插件体系供用户自选装第三方源。
      */
-    private val BUNDLED_PLUGINS = listOf(
+    internal val BUNDLED_PLUGINS = listOf(
         "lazer.kugou",
         "lazer.youtube",
         "community.spotube.music",
         "chuxuehaocai.lazer.applemusic",
     )
+
+    /** [V220] 内置插件的中文名，只用于「恢复内置插件」行的摘要。 */
+    internal val BUNDLED_PLUGIN_LABELS =
+        mapOf(
+            "lazer.kugou" to "酷狗音乐",
+            "lazer.youtube" to "YouTube Music",
+            "community.spotube.music" to "Spotube",
+            "chuxuehaocai.lazer.applemusic" to "Apple Music",
+        )
+
+    /**
+     * [V220] 恢复内置插件后补注册。
+     * `ensureRegistered()` 有 bootstrapped 短路（源非空就不再跑），不能拿它做增量注册，
+     * 否则恢复完插件要到下次冷启动才生效，用户会以为恢复失败。
+     */
+    suspend fun registerEnabledPlugins(context: Context) {
+        PluginManager.refreshInstalled(context)
+        PluginManager.installed.value
+            .filter { PluginManager.isEnabled(context, it.id) }
+            .forEach { manifest ->
+                PluginSource.create(context, manifest)?.let(SourceRegistry::register)
+            }
+    }
 
     suspend fun ensureRegistered(context: Context) {
         if (bootstrapped && SourceRegistry.sources.value.isNotEmpty()) return
