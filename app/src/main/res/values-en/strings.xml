@@ -277,7 +277,7 @@
     <string name="status_bar_hidden_desc_off">Off: the status bar shows normally.</string>
     <!-- [1.4.24·R36] Album play actions bar visibility -->
     <string name="album_play_bar_visible">Album play bar</string>
-    <string name="album_play_bar_visible_desc_on">On: show the \"Play all / Shuffle\" bar at the top of the album page.</string>
+    <string name="album_play_bar_visible_desc_on">On: show the "Play all / Shuffle" bar at the top of the album page.</string>
     <string name="album_play_bar_visible_desc_off">Off: hide the bar so the album list moves up by one row.</string>
     <string name="notification_custom_layout">Large notification buttons</string>
     <string name="notification_custom_layout_desc_on">On: previous / play / next each take a third of the row for an easier tap target; the progress bar is read-only, tap the notification to seek in the app.</string>
@@ -377,8 +377,13 @@
     <string name="log_record_enabled">Record run logs</string>
     <string name="log_record_desc_on">On: Run logs are being recorded (on by default). You can export the full log when reporting an issue for easier diagnosis; logs use a small amount of storage.</string>
     <string name="log_record_desc_off">Off: No log files are written and logcat output stops, saving space and reducing privacy traces. Note: with logging off you cannot provide logs when reporting an issue — turn it back on first.</string>
-    <string name="sponsor_hide_forever">Don\'t show this page again</string>
+    <string name="sponsor_hide_forever">Dont show this page again</string>
     <string name="sponsor_hide_confirm">The Support developer entry will be hidden from Settings and will not come back. Close it?</string>
     <string name="contact_developer">Contact developer</string>
-    <string name="contact_developer_summary">Developer\'s Coolapk profile</string>
+    <string name="contact_developer_summary">Developers Coolapk profile</string>
+    <string name="open_source_credits">Open source credits</string>
+    <string name="open_source_credits_summary">This project stands on the shoulders of these projects</string>
+    <string name="open_source_credits_title">Credits &amp; licenses</string>
+    <string name="open_source_credits_body">This project is forked from Mangi-11/SmartisanMusic-Revived (github.com/Mangi-11/SmartisanMusic-Revived), adding online music, plugin sources, USB DAC exclusive decoding, aggregate search and auto source switching; thanks to Mangi-11 for the revival work. It used SmartisanOS_APP_Ports original Music_8.1.0.apk as a reverse-engineering reference, then rebuilt the UI and playback pipeline. Online sources draw on LX Musics aggregate-search and source-protocol ideas, Netease streaming algorithms from the NeteaseCloudMusicApi ecosystem, Lazer for plugin compatibility, and yuHIFI / libsamplerate for USB audio. Thanks to all these authors for sharing. Each project remains under its own license; this project is GPL-3.0. Full credits and links are in the README "Acknowledgments" section on GitHub.</string>
+    <string name="open_source_credits_view_readme">View full credits in browser</string>
 </resources>

@@ -520,4 +520,10 @@
     <string name="sponsor_hide_confirm">关闭后「支持开发者」入口会从设置里隐藏，以后不会再出现。确定关闭吗？</string>
     <string name="contact_developer">联系开发者</string>
     <string name="contact_developer_summary">前往开发者的酷安主页</string>
+    <!-- V210·应用内开源致谢：README 里有但 App 里看不到，导致被上游误认为未致谢 -->
+    <string name="open_source_credits">开源致谢</string>
+    <string name="open_source_credits_summary">本项目站在这些开源项目的肩膀上</string>
+    <string name="open_source_credits_title">开源致谢与许可</string>
+    <string name="open_source_credits_body">本项目 fork 自 Mangi-11/SmartisanMusic-Revived（github.com/Mangi-11/SmartisanMusic-Revived），在其基础上新增在线音乐、插件音源、USB DAC 独占、聚合搜索与自动换源等能力，感谢 Mangi-11 的逆向复刻工作；原版 Music_8.1.0.apk 由 SmartisanOS_APP_Port 提供的原版 Music_8.1.0.apk 做逆向参考，重做了界面与播放链路；在线部分参考 LX Music（lyswhut/lx-music-desktop / mobile）的聚合搜索与音源协议思路，网易取流算法参考 NeteaseCloudMusicApi 生态，B站插件兼容 Lazer，USB 独占参考 yuHIFI 与 libsamplerate。感谢这些项目作者的公开分享。 各项目按各自许可证使用，本项目采用 GPL-3.0；完整致谢与链接见 GitHub 仓库 README 的「致谢」章节。</string>
+    <string name="open_source_credits_view_readme">在浏览器中查看完整致谢</string>
 </resources>

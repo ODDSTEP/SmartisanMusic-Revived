@@ -4,6 +4,11 @@
 
 ## 1.6.x
 
+### 1.6.7（versionCode 140）
+- **应用内新增「开源致谢」**：设置 → 关于 → 开源致谢，弹窗列出上游项目与许可说明。此前致谢只写在 README 里，App 内看不到，导致上游误以为未致谢。
+- **致谢补全 LX Music**：明确致谢 LX Music（lyswhut，Apache-2.0）——聚合搜索/自动换源思路、QQ zzc 签名、咪咕搜索签名、歌词接口与音源服务器协议均移植自该项目。
+- **致谢直接上游 Mangi-11**：README 中英文与 App 内致谢弹窗均明确本项目 fork 自 Mangi-11/SmartisanMusic-Revived，感谢其逆向复刻工作。
+
 ### 1.6.6（versionCode 139）
 - **插件栈溢出根治（补上 V202 漏掉的一半）**：`luaToJson`（Lua→JSON）方向缺环检测，脚本把自引用 table 传进 `host.crypto`/`json_encode` 就无限递归，表现是酷狗二维码、Apple Music 登录报「stack size 9231KB」。补深度上限 32 + 祖先环检测。
 - **QQ 搜索 HTTP 500 根治**：旧 `client_search_cp` 已返 500，改用 `musics.fcg` + zzc 签名（`tx/utils/crypto.js` 同款），实测搜「王菲」返回 30 条。

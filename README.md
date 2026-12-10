@@ -21,7 +21,7 @@
 
 Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为视觉与交互基准，使用现代 Android 技术栈重新实现这款本地音乐播放器。界面全部采用 Jetpack Compose，通过自定义 Smartisan 组件延续原有的拟物质感、布局比例与动画节奏；媒体扫描、后台播放、队列、收藏、播放列表和数据持久化则全部基于公开 Android API 重写。本地部分只读取和播放设备上的音频文件，不内置内容曲库；在线音乐为用户主动接入第三方公开音源（见下方），App 自身不运营账号体系或媒体分发服务。
 
-> **当前版本：1.6.6（versionCode 139）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。研发数据（App「设置→支持开发者」自动拉取）见 [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats)，开发历史见 [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history)。
+> **当前版本：1.6.7（versionCode 140）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。研发数据（App「设置→支持开发者」自动拉取）见 [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats)，开发历史见 [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history)。
 >
 > 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**），在此基础上重做了界面与播放链路。每个版本对使用者可见的变化见 **[CHANGELOG.md](CHANGELOG.md)**。
 
@@ -156,6 +156,8 @@ Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条�
 
 ## 致谢
 
+**本项目 fork 自 [Mangi-11/SmartisanMusic-Revived](https://github.com/Mangi-11/SmartisanMusic-Revived)**，在其基础上新增了在线音乐、插件音源、USB DAC 独家解码、聚合搜索与自动换源等能力。衷心感谢 Mangi-11 的逆向复刻工作——没有他的项目，就没有本项目。
+
 感谢 [People-11](https://github.com/People-11/) 的 [SmartisanOS_APP_Port](https://github.com/People-11/SmartisanOS_APP_Port/) 移植工作。本项目使用该项目提供的 `Music_8.1.0.apk` 进行逆向分析，用于确认原版资源、页面层级、视觉细节、动画时序与交互行为。
 
 People-11 的工作让原版应用能够在非 Smartisan 设备上继续运行；本项目则重新实现媒体扫描、播放服务、资料库、队列和数据存储，在保留原版设计语言的同时使用现代公开 Android API 承担系统能力。
@@ -175,6 +177,7 @@ People-11 的工作让原版应用能够在非 Smartisan 设备上继续运行�
 
 **在线源插件兼容性**
 
+- **[LX Music（洛雪音乐）](https://github.com/lyswhut/lx-music-desktop) / [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)**（lyswhut，Apache-2.0）—— **重点致谢**：本项目的「聚合搜索 + 自动换源」整体思路、QQ 音乐 `zzcSign` 签名算法、咪咕搜索签名（deviceId/timestamp/sign）、歌词接口、音源服务器协议，均逆向并移植自该项目（桌面 v2.12.7 / 移动 v1.9.4）。没有 LX Music 的公开实现，本项目的在线音乐不可能做到现在这个程度。原项目按 Apache-2.0 许可，权利归原作者所有。
 - [Lazer](https://github.com/Sunrise-codes/Lazer) —— B站收藏夹 / 在线音源插件的交互与能力参考；本项目的社区插件页保持 Lazer 兼容，原生源为随包内置的 Kotlin 实现。
 
 **UI / 配色 / 测试工具**

@@ -21,7 +21,7 @@ Smartisan Music is one of the clearest expressions of that idea. Its turntable, 
 
 Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as its visual and interaction reference and rebuilds it with a modern Android stack. The interface is built entirely with Jetpack Compose and custom Smartisan components, preserving the original drawables, NinePatch assets, selectors, visual language, and layout proportions. Media scanning, background playback, queues, favorites, playlists, and persistence are rebuilt entirely on public Android APIs. The local side reads and plays audio stored on the device with no built-in content catalog; online music connects to third-party public sources only when the user opts in (see below), and the app itself operates no account system or media distribution service.
 
-> **Current version: 1.6.6 (versionCode 139)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats); development history: [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history).
+> **Current version: 1.6.7 (versionCode 140)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats); development history: [smartisan-music-dev-history](https://github.com/ODDSTEP/smartisan-music-dev-history).
 >
 > This project was forked from an open-source reference project (whose release was **0.3.0**) and rebuilds the interface and playback pipeline on top of it. See **[CHANGELOG.md](CHANGELOG.md)** for user-visible changes in each release.
 
@@ -143,6 +143,8 @@ This project is licensed under [GPL-3.0](LICENSE). Third-party artwork (original
 
 ## Acknowledgments
 
+**This project is forked from [Mangi-11/SmartisanMusic-Revived](https://github.com/Mangi-11/SmartisanMusic-Revived)**, adding online music, plugin-based sources, USB DAC exclusive decoding, aggregate search, and automatic source switching on top of it. Special thanks to Mangi-11 for the reverse-engineering revival — without his project, this one would not exist.
+
 Thanks to [People-11](https://github.com/People-11/) for [SmartisanOS_APP_Port](https://github.com/People-11/SmartisanOS_APP_Port/). This project used its `Music_8.1.0.apk` as a reverse-engineering reference for original resources, page hierarchy, visual details, animation timing, and interaction behavior.
 
 People-11's work allows the original app to continue running on non-Smartisan devices. This project instead rebuilds media scanning, playback services, the library, queues, and persistence, using modern public Android APIs for system integration while preserving the original design language.
@@ -162,6 +164,7 @@ Implementation and debugging also drew on the following open-source projects and
 
 **Online source compatibility**
 
+- **[LX Music](https://github.com/lyswhut/lx-music-desktop) / [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)** (lyswhut, Apache-2.0) — **special thanks**: the aggregate-search and auto source-switching design, QQ Music `zzcSign` signing, Migu search signature, lyric endpoints, and source-server protocol were studied and ported from this project (desktop v2.12.7 / mobile v1.9.4). The online-music features would not exist without LX Music's public implementation. All rights remain with the original authors under Apache-2.0.
 - [Lazer](https://github.com/Sunrise-codes/Lazer) — reference for Bilibili favorites / online-source plugin behavior; the community plugin page stays Lazer-compatible while native sources ship as bundled Kotlin.
 
 **UI / color / testing**

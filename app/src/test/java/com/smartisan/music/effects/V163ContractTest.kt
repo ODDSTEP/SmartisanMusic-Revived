@@ -89,9 +89,10 @@ class V163ContractTest {
         assertTrue("须有转码缓存清理确认", settings.contains("transcode_cache_clear_confirm"))
         assertTrue("关于页不得再含转码缓存项", !about.contains("R.string.transcode_cache"))
         // [V170] 新增「联系开发者」；「支持开发者」可被用户永久关闭，rowCount 随两件事变化。
-        // [V193] 转码缓存移出后基数由 6 降为 5（常规 6 行 / 关闭赞助后 5 行）。
-        assertTrue("关于卡片行数须含赞助行+联系开发者（V193 后常规6行/关闭赞助后5行）",
-            about.contains("val rowCount = 5 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)"))
+        // [V193] 转码缓存移出后基数由 6 降为 5；[V210] 新增「开源致谢」行 → 基数回到 6
+        // （常规 7 行 / 关闭赞助后 6 行）。
+        assertTrue("关于卡片行数须含开源致谢+赞助行+联系开发者（V210 后常规7行/关闭赞助后6行）",
+            about.contains("val rowCount = 6 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)"))
         assertTrue("关于卡片须含联系开发者行", about.contains("R.string.contact_developer"))
     }
 

@@ -304,9 +304,11 @@ fun AboutSectionRows(
     // [V170] 新增「联系开发者」一行；用户关闭「支持开发者」后该行消失，rowCount 随之变化。
     // [V193·转码缓存迁出] 转码缓存移到「播放引擎」卡片（用户：它是引擎相关、不是关于信息）。
     //   关于卡片尾部回到「支持开发者 / 联系开发者」两行，rowCount 相应 -1。
+    // [V210·开源致谢] 新增「开源致谢」一行（README 里有致谢但 App 里看不到，被上游误认为未致谢）。
     val sponsorHidden by com.smartisan.music.data.settings.UiPrefsStore
         .sponsorHidden(context).collectAsState(initial = false)
-    val rowCount = 5 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)
+    // V210: 基数 +1（开源致谢行）
+    val rowCount = 6 + 1 + (if (available != null) 2 else 0) - (if (sponsorHidden) 1 else 0)
     // 尾部两行：支持开发者（可隐藏）/ 联系开发者
     val tailRows = if (sponsorHidden) 1 else 2
 
@@ -436,6 +438,24 @@ fun AboutSectionRows(
     ) {
         StandardRowValue(stringResource(R.string.update_github_repo_summary), arrow = true)
     }
+    // [V210·开源致谢] 行点击弹窗，列出上游项目与许可说明。
+    var showCredits by remember { mutableStateOf(false) }
+    val srcCredits = remember { MutableInteractionSource() }
+    SettingsRow(
+        R.string.open_source_credits,
+        null,
+        RowShape.at(if (available != null) 5 else 3, rowCount),
+        true,
+        srcCredits,
+        Modifier.clickable(srcCredits, null, onClick = smartisanClick { showCredits = true }),
+        titleText = stringResource(R.string.open_source_credits),
+    ) {
+        StandardRowValue(stringResource(R.string.open_source_credits_summary), arrow = true)
+    }
+    if (showCredits) {
+        CreditsDialog(onDismiss = { showCredits = false })
+    }
+
     val srcReleases = remember { MutableInteractionSource() }
     SettingsRow(
         R.string.update_open_releases,
@@ -640,6 +660,67 @@ private fun VersionNotesDialog(onDismiss: () -> Unit) {
             com.smartisan.music.ui.components.SmartisanDialogButton(
                 "知道了",
                 onDismiss,
+                Modifier.fillMaxWidth()
+                    .height(dimensionResource(R.dimen.revone_dialog_button_height)),
+                backgroundRes = R.drawable.revone_dialog_button_bg_selector,
+                textColorRes = R.color.blue_btn_text_color_selector,
+            )
+        }
+    }
+}
+
+/**
+ * [V210·开源致谢弹窗] App 内直接可见的致谢，避免只在 README 里写而上游看不到。
+ * 结构复用 [VersionNotesDialog]（标题栏 + 灰底正文 + 底部按钮）。
+ */
+@Composable
+private fun CreditsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    com.smartisan.music.ui.components.SmartisanModal(
+        onDismiss = onDismiss,
+        modifier =
+            Modifier
+                .widthIn(max = dimensionResource(R.dimen.revone_global_dialog_content_width))
+                .fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .cardTextureMonet(R.drawable.revone_global_dialog_shape_background)
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(dimensionResource(R.dimen.revone_dialog_button_height)),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    stringResource(R.string.open_source_credits_title),
+                    style =
+                        TextStyle(
+                            color = androidx.compose.ui.res.colorResource(R.color.title_color),
+                            fontSize = 17.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = true),
+                        ),
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth()
+                    .cardTextureMonet(R.drawable.revone_global_dialog_message_background)
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                BasicText(
+                    stringResource(R.string.open_source_credits_body),
+                    style = settingsTextStyle(),
+                )
+            }
+            com.smartisan.music.ui.components.SmartisanDialogButton(
+                stringResource(R.string.open_source_credits_view_readme),
+                {
+                    openUrl(context, "${UpdateChecker.REPO_URL}#致谢")
+                    onDismiss()
+                },
                 Modifier.fillMaxWidth()
                     .height(dimensionResource(R.dimen.revone_dialog_button_height)),
                 backgroundRes = R.drawable.revone_dialog_button_bg_selector,
