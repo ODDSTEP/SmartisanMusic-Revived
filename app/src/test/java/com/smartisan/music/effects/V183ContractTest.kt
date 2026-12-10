@@ -33,7 +33,10 @@ class V183ContractTest {
         val block = dlg.substring(i, j)
         assertFalse("不得有取消收藏菜单项", block.contains("online_cancel_favorite"))
         val count = Regex("MoreActionItem\\(").findAll(block).count()
-        assertTrue("菜单须为 8 项（4 列排满两行），实际=$count", count == 8)
+        // [V214] 第 3 项按平台条件二选一（B站「查看UP主」/ 其它「评论」），源码静态计数为 9，运行时仍 8 项。
+        assertTrue("菜单须为 8 项（第3项条件分支故源码计 8~9），实际=$count", count in 8..9)
+        assertTrue("B站须保留查看UP主", block.contains("online_view_uploader"))
+        assertTrue("非B站须改为评论", block.contains("online_comments"))
 
         val screen = read("java/com/smartisan/music/ui/playback/PlaybackScreen.kt")
         assertFalse("取消收藏回调实现须清除", screen.contains("onOnlineCancelFavorite"))

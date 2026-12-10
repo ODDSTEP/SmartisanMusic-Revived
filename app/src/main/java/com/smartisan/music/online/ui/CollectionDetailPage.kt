@@ -44,6 +44,9 @@ internal fun CollectionDetailPage(
     onMessage: (String) -> Unit,
     // [V172] 在线曲目加入本地播放列表（由上层接 requestAddToPlaylist）
     onAddToPlaylist: (OnlineTrack) -> Unit = {},
+    // [V214·保留现场] 进页时恢复上次的列表滚动位置；滚动变化时上报给上层记忆。
+    initialScrollIndex: Int = 0,
+    onScrollState: (index: Int, offset: Int) -> Unit = { _, _ -> },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -56,6 +59,23 @@ internal fun CollectionDetailPage(
             com.smartisan.music.online.OnlinePlaybackBridge.onlineMediaId(it) ==
                 com.smartisan.music.ui.shell.ImmersiveScrollBus.targetMediaId
         }
+    }
+    // [V214·保留现场] 曲目加载完成后恢复上次的滚动位置，只恢复一次（避免加载/筛选时反复跳动）。
+    var scrollRestored by remember(collection.id) { mutableStateOf(false) }
+    LaunchedEffect(tracks.size, initialScrollIndex) {
+        if (!scrollRestored && tracks.isNotEmpty() && initialScrollIndex > 0) {
+            runCatching {
+                listState.scrollToItem(initialScrollIndex.coerceAtMost(tracks.size - 1))
+            }
+            scrollRestored = true
+        } else if (tracks.isNotEmpty()) {
+            scrollRestored = true
+        }
+    }
+    // [V214] 滚动位置上报（节流由 LaunchedEffect snapshotFlow 承担）。
+    LaunchedEffect(Unit) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) -> onScrollState(idx, off) }
     }
     var localMessage by remember { mutableStateOf("加载中…") }
     var keyword by remember { mutableStateOf("") }

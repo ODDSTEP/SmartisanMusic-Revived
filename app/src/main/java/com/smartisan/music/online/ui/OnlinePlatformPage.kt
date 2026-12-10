@@ -68,7 +68,10 @@ internal fun OnlinePlatformPage(
 
     var collections by remember { mutableStateOf<List<OnlineCollection>>(emptyList()) }
     var message by remember { mutableStateOf("加载中…") }
-    var activeCollection by remember { mutableStateOf<OnlineCollection?>(null) }
+    // [V214·保留现场] 从场景记忆恢复上次停留的收藏夹；切走再切回不再退回夹列表。
+    var activeCollection by remember(source.sourceId) {
+        mutableStateOf(OnlineSceneMemory.scene(source.sourceId)?.collection)
+    }
     var editingCollection by remember { mutableStateOf<OnlineCollection?>(null) }
     var refreshTick by remember { mutableStateOf(0) }
     // [V193·账号头像] 登录态供顶栏头像与账号弹窗使用；登录/登出后 refreshTick 自增会重拉。
@@ -101,21 +104,36 @@ internal fun OnlinePlatformPage(
         }
     }
 
+    // [V214·保留现场] 退出收藏夹清掉现场，下次进来回到夹列表（与本地页"记住位置"语义一致）。
+    fun leaveCollection() {
+        activeCollection = null
+        OnlineSceneMemory.clear(source.sourceId)
+    }
+
     // 返回键：详情先退详情，再退平台页（底栏切回上一目的地由外层处理）
-    BackHandler(enabled = activeCollection != null) { activeCollection = null }
+    BackHandler(enabled = activeCollection != null) { leaveCollection() }
 
     Box(modifier.fillMaxSize().libraryTexture(pageDeep = true)) {
         if (activeCollection != null) {
+            val scene = OnlineSceneMemory.scene(source.sourceId)
             CollectionDetailPage(
                 source = source,
                 collection = activeCollection!!,
                 controller = controller,
-                onBack = { activeCollection = null },
-                onSwitch = { activeCollection = it },
+                onBack = { leaveCollection() },
+                onSwitch = { col ->
+                    activeCollection = col
+                    OnlineSceneMemory.remember(source.sourceId, col)
+                },
                 onEdit = { editingCollection = it },
                 message = message,
                 onMessage = { message = it },
                 onAddToPlaylist = onAddToPlaylist,
+                // [V214] 恢复上次滚动位置；CollectionDetailPage 进页后 LaunchedEffect 应用一次。
+                initialScrollIndex = scene?.takeIf { it.collection.id == activeCollection!!.id }?.firstVisibleIndex ?: 0,
+                onScrollState = { index, offset ->
+                    activeCollection?.let { OnlineSceneMemory.updateScroll(source.sourceId, it.id, index, offset) }
+                },
             )
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -159,7 +177,10 @@ internal fun OnlinePlatformPage(
                         CollectionRow(
                             collection = col,
                             editable = Capability.COLLECTION_EDIT in source.capabilities,
-                            onClick = { activeCollection = col },
+                            onClick = {
+                                activeCollection = col
+                                OnlineSceneMemory.remember(source.sourceId, col)
+                            },
                             onEdit = { editingCollection = col },
                         )
                     }

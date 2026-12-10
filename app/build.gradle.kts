@@ -50,8 +50,8 @@ android {
         // [V177] 卡片圆角治理：同卡多项 RowShape.at；档位组首尾圆角。
         // [V178] 在线卡片统一标准卡/输入法焦点根治/编辑收藏夹保存入口修复。
         // [V205] 取流兜底链 + LX 全源逆向：酷狗 v5 签名、咪咕签名与取流、酷狗/酷我歌词、换源版本一致性。
-        versionCode = 140
-        versionName = "1.6.7"
+        versionCode = 141
+        versionName = "1.6.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"

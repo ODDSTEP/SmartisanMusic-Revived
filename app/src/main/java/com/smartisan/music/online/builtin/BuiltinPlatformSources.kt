@@ -5,6 +5,7 @@ import android.util.Base64
 import com.smartisan.music.diagnostics.AppLog
 import com.smartisan.music.online.LoginState
 import com.smartisan.music.online.OnlineCollection
+import com.smartisan.music.online.OnlineCredentialStore
 import com.smartisan.music.online.OnlineHttpClient
 import com.smartisan.music.online.OnlineResult
 import com.smartisan.music.online.OnlineSearchResult
@@ -57,20 +58,59 @@ abstract class BuiltinPlatformSource(protected val appContext: Context) : Online
     protected fun shadow(): OnlineSource? = SourceRegistry.shadowFor(sourceId)
 
     /**
-     * 登录相关全部委托给影子插件：
-     * - 有插件 → 用插件真实的扫码/Cookie/登录态（用户原本的酷狗登录入口不会因为原生化而消失）
-     * - 无插件 → 明确告知"无需登录即可搜索播放"，不伪造已登录状态
+     * [V214·登录自己的账号播付费歌] 登录优先级：
+     * - 有影子插件 → 用插件真实的扫码/Cookie/登录态（保留用户原有入口）
+     * - 无插件但本源声明 LOGIN_COOKIE → 用基类通用 Cookie 凭据（用户粘贴自己的 VIP Cookie，
+     *   取流时带上，播放已购/VIP 歌曲。合规：只用用户自己的账号，不内置共享会员 token）
+     * - 其它 → 未登录
      */
-    override suspend fun loginState(): OnlineResult<LoginState> =
-        shadow()?.loginState() ?: OnlineResult.Success(LoginState(false))
-
-    override suspend fun logout() {
-        shadow()?.logout()
+    override suspend fun loginState(): OnlineResult<LoginState> {
+        shadow()?.let { return it.loginState() }
+        if (OnlineSource.Capability.LOGIN_COOKIE !in capabilities) return OnlineResult.Success(LoginState(false))
+        val cookie = savedCookie()
+        return if (cookie.isNullOrEmpty()) OnlineResult.Success(LoginState(false))
+        else OnlineResult.Success(LoginState(true, nickname = "已登录账号"))
     }
 
-    override suspend fun loginCookie(cookie: String): OnlineResult<LoginState> =
-        shadow()?.loginCookie(cookie)
-            ?: OnlineResult.Error("${displayName}无需登录即可搜索与播放")
+    override suspend fun logout() {
+        val s = shadow()
+        if (s != null) {
+            s.logout()
+        } else {
+            OnlineCredentialStore.clear(appContext, CRED_KEY_COOKIE)
+        }
+    }
+
+    override suspend fun loginCookie(cookie: String): OnlineResult<LoginState> {
+        shadow()?.let { return it.loginCookie(cookie) }
+        if (OnlineSource.Capability.LOGIN_COOKIE !in capabilities) {
+            return OnlineResult.Error("${displayName}暂不支持 Cookie 登录")
+        }
+        val trimmed = cookie.trim()
+        if (trimmed.isEmpty()) return OnlineResult.Error("Cookie 不能为空")
+        // 宽松策略：用户从官方客户端/网页复制的完整 Cookie 即视为有效；
+        // 真正生效与否由取流接口判定（无效 Cookie 会取流失败并提示）。
+        OnlineCredentialStore.save(appContext, CRED_KEY_COOKIE, trimmed)
+        return OnlineResult.Success(LoginState(true, nickname = "已登录账号"))
+    }
+
+    /** 本平台保存的用户 Cookie（取流时用）。影子插件存在时插件自己管理，这里只读基类凭据。 */
+    protected fun savedCookie(): String? =
+        OnlineCredentialStore.load(appContext, CRED_KEY_COOKIE).takeIf { it?.isNotEmpty() == true }
+
+    /** 从用户粘贴的 Cookie 串里取某个字段值（大小写不敏感）。 */
+    protected fun cookieValue(name: String): String {
+        val cookie = savedCookie() ?: return ""
+        return cookie.split(';').map { it.trim() }
+            .firstOrNull { it.startsWith("$name=", ignoreCase = true) }
+            ?.substringAfter('=', "")?.trim().orEmpty()
+    }
+
+    /** 取流请求要带的 Cookie 头（用户已登录时）。未登录返回空 list。 */
+    protected fun cookieHeader(): List<String> =
+        savedCookie()?.let { listOf("Cookie: $it") } ?: emptyList()
+
+    private val CRED_KEY_COOKIE: String get() = "builtin_cookie_$sourceId"
 
     override suspend fun qrKey(): OnlineResult<QrSession> =
         shadow()?.qrKey() ?: OnlineResult.Error("${displayName}暂不支持扫码登录（未安装该平台插件）")
@@ -160,8 +200,9 @@ abstract class BuiltinPlatformSource(protected val appContext: Context) : Online
 class KugouSource(appContext: Context) : BuiltinPlatformSource(appContext) {
     override val sourceId: String = "kugou"
     override val displayName: String = "酷狗音乐"
+    // [V214] 支持用户粘贴自己的 VIP/会员 Cookie 登录，取流时带上以播已购/VIP 歌曲。
     override val baseCapabilities: Set<OnlineSource.Capability> =
-        setOf(OnlineSource.Capability.SEARCH)
+        setOf(OnlineSource.Capability.SEARCH, OnlineSource.Capability.LOGIN_COOKIE)
 
     override suspend fun search(query: String, page: Int): OnlineResult<OnlineSearchResult> =
         withContext(Dispatchers.IO) {
@@ -225,7 +266,7 @@ class KugouSource(appContext: Context) : BuiltinPlatformSource(appContext) {
             for (hash in hashes) {
                 val url = "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=$hash"
                 val resp =
-                    when (val r = OnlineHttpClient.get(url, referer = "https://www.kugou.com/")) {
+                    when (val r = OnlineHttpClient.get(url, headers = cookieHeader(), referer = "https://www.kugou.com/")) {
                         is OnlineResult.Error -> {
                             AppLog.w(TAG, "酷狗取流 ${hash.take(8)} 请求失败: ${r.reason}")
                             continue
@@ -281,7 +322,7 @@ class KugouSource(appContext: Context) : BuiltinPlatformSource(appContext) {
         val params =
             linkedMapOf(
                 "album_id" to "0",
-                "userid" to "0",
+                "userid" to cookieValue("userid").ifEmpty { cookieValue("kg_userid") }.ifEmpty { "0" },
                 "area_code" to "1",
                 "hash" to hash,
                 "module" to "",
@@ -291,8 +332,9 @@ class KugouSource(appContext: Context) : BuiltinPlatformSource(appContext) {
                 "clientver" to "10086",
                 "vipType" to "6",
                 "ptype" to "0",
-                "token" to "",
-                "auth" to "",
+                // [V214] 已登录用户：把 Cookie 里的 token/userid 填入签名参数，服务端据此放行 VIP 歌曲。
+                "token" to cookieValue("token"),
+                "auth" to cookieValue("auth"),
                 "mtype" to "0",
                 "album_audio_id" to "0",
                 "behavior" to "play",
@@ -319,7 +361,7 @@ class KugouSource(appContext: Context) : BuiltinPlatformSource(appContext) {
                             "KG-Rec: 1",
                             "KG-RC: 1",
                             "x-router: tracker.kugou.com",
-                        ),
+                        ) + cookieHeader(),
                 )
             ) {
                 is OnlineResult.Error -> {
@@ -399,8 +441,9 @@ class KugouSource(appContext: Context) : BuiltinPlatformSource(appContext) {
 class KuwoSource(appContext: Context) : BuiltinPlatformSource(appContext) {
     override val sourceId: String = "kuwo"
     override val displayName: String = "酷我音乐"
+    // [V214] 支持用户粘贴自己的 VIP/会员 Cookie 登录，取流时带上以播已购/VIP 歌曲。
     override val baseCapabilities: Set<OnlineSource.Capability> =
-        setOf(OnlineSource.Capability.SEARCH)
+        setOf(OnlineSource.Capability.SEARCH, OnlineSource.Capability.LOGIN_COOKIE)
 
     override suspend fun search(query: String, page: Int): OnlineResult<OnlineSearchResult> =
         withContext(Dispatchers.IO) {
@@ -459,7 +502,7 @@ class KuwoSource(appContext: Context) : BuiltinPlatformSource(appContext) {
                     "&format=mp3&response=url"
             val resp =
                 when (val r =
-                    OnlineHttpClient.get(url, referer = "https://www.kuwo.cn/")) {
+                    OnlineHttpClient.get(url, headers = cookieHeader(), referer = "https://www.kuwo.cn/")) {
                     is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)
                     is OnlineResult.Success -> r.data
                 }
@@ -512,8 +555,9 @@ class KuwoSource(appContext: Context) : BuiltinPlatformSource(appContext) {
 class QQMusicSource(appContext: Context) : BuiltinPlatformSource(appContext) {
     override val sourceId: String = "qqmusic"
     override val displayName: String = "QQ音乐"
+    // [V214] 支持用户粘贴自己的 VIP/会员 Cookie 登录，取流时带上以播已购/VIP 歌曲。
     override val baseCapabilities: Set<OnlineSource.Capability> =
-        setOf(OnlineSource.Capability.SEARCH)
+        setOf(OnlineSource.Capability.SEARCH, OnlineSource.Capability.LOGIN_COOKIE)
 
     override suspend fun search(query: String, page: Int): OnlineResult<OnlineSearchResult> =
         withContext(Dispatchers.IO) {
@@ -648,8 +692,9 @@ class QQMusicSource(appContext: Context) : BuiltinPlatformSource(appContext) {
 class MiguSource(appContext: Context) : BuiltinPlatformSource(appContext) {
     override val sourceId: String = "migu"
     override val displayName: String = "咪咕音乐"
+    // [V214] 支持用户粘贴自己的 VIP/会员 Cookie 登录，取流时带上以播已购/VIP 歌曲。
     override val baseCapabilities: Set<OnlineSource.Capability> =
-        setOf(OnlineSource.Capability.SEARCH)
+        setOf(OnlineSource.Capability.SEARCH, OnlineSource.Capability.LOGIN_COOKIE)
 
     override suspend fun search(query: String, page: Int): OnlineResult<OnlineSearchResult> =
         withContext(Dispatchers.IO) {
@@ -781,7 +826,13 @@ class MiguSource(appContext: Context) : BuiltinPlatformSource(appContext) {
                     when (val r =
                         OnlineHttpClient.get(
                             url,
-                            headers = listOf("channel: 014000D"),
+                            // [V214] 已登录用户带上咪咕 token/aversionid 与完整 Cookie，放行会员曲目。
+                            headers = listOf("channel: 014000D") +
+                                cookieValue("token").takeIf { it.isNotEmpty() }
+                                    ?.let { listOf("token: $it") }.orEmpty() +
+                                cookieValue("aversionid").takeIf { it.isNotEmpty() }
+                                    ?.let { listOf("aversionid: $it") }.orEmpty() +
+                                cookieHeader(),
                             referer = "https://music.migu.cn/",
                         )
                     ) {

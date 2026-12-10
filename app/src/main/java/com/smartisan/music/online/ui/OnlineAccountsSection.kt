@@ -72,7 +72,10 @@ internal fun OnlineAccountsSection(
         val sourceRef = remember { MutableInteractionSource() }
         SettingsRow(
             R.string.online_music, // 占位；titleText 非空优先，不会取该资源
-            if (loggedIn && nickname.isNotEmpty()) "已登录：$nickname" else null,
+            // [V214] 内置源现在既能免登录搜索播放、也能登录听 VIP/已购；副标题把两者都讲清楚。
+            if (loggedIn && nickname.isNotEmpty()) "已登录：$nickname"
+            else if (canLogin && Capability.LOGIN_QR !in source.capabilities) "免登录可听，登录可听 VIP/已购歌曲"
+            else null,
             RowShape.at(index, sources.size + extraRowsBelow),
             canLogin || loggedIn,
             sourceRef,

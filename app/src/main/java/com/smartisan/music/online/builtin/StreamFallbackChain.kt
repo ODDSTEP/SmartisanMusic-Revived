@@ -84,7 +84,7 @@ object StreamFallbackChain {
                     when (track.sourceId) {
                         "netease" -> resolveNetease(context, track)
                         "kuwo" -> resolveKuwo(track)
-                        "qqmusic" -> resolveQq(track)
+                        "qqmusic" -> resolveQq(context, track)
                         else -> null
                     }
                 val usable = builtin?.takeIf { !NoticeAudioDetector.isNotice(it.url) }
@@ -203,10 +203,16 @@ object StreamFallbackChain {
      * `M500` = 128k mp3、`C400` = 128k m4a、`F000` = flac（无版权/付费时 purl 为空）。
      * 返回的 sip 常是 http://，Android 9+ 会被明文策略拦截，统一升成 https://。
      */
-    private suspend fun resolveQq(track: OnlineTrack): Hit? {
+    private suspend fun resolveQq(context: android.content.Context, track: OnlineTrack): Hit? {
         val mid = track.id.substringBefore(',').trim()
         if (mid.isEmpty()) return null
         val guid = Random.nextLong(1_000_000_000L, 9_999_999_999L).toString()
+        // [V214] 已登录用户：从 QQ Cookie 读 uin，让 vkey 以登录态请求，拿到会员/已购完整版。
+        val qqCookie = com.smartisan.music.online.OnlineCredentialStore.load(context, "builtin_cookie_qqmusic")
+        val qqUin = qqCookie?.split(';')?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("uin=", ignoreCase = true) }
+            ?.substringAfter('=', "")?.trim()?.removePrefix("o").orEmpty()
+        val loggedIn = !qqUin.isNullOrEmpty()
         val candidates =
             listOf(
                 // [V205·逆向小熊猫] M800 是 QQ 的 320k mp3 档（旧实现只试了 128k）
@@ -230,8 +236,8 @@ object StreamFallbackChain {
                                     put("songmid", JSONArray().put(mid))
                                     put("songtype", JSONArray().put(0))
                                     put("filename", JSONArray().put(filename))
-                                    put("uin", "0")
-                                    put("loginflag", 1)
+                                    put("uin", if (loggedIn) qqUin else "0")
+                                    put("loginflag", if (loggedIn) 1 else 0)
                                     put("platform", "20")
                                 },
                             )
@@ -240,7 +246,7 @@ object StreamFallbackChain {
                     put(
                         "comm",
                         JSONObject().apply {
-                            put("uin", 0)
+                            put("uin", if (loggedIn) qqUin?.toLongOrNull() ?: 0L else 0L)
                             put("format", "json")
                             put("ct", 24)
                             put("cv", 0)
@@ -251,8 +257,11 @@ object StreamFallbackChain {
                 "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=" +
                     URLEncoder.encode(payload.toString(), "UTF-8")
             val resp =
-                OnlineHttpClient.get(url, referer = "https://y.qq.com/")
-                    as? OnlineResult.Success ?: continue
+                OnlineHttpClient.get(
+                    url,
+                    headers = qqCookie?.let { listOf("Cookie: $it") } ?: emptyList(),
+                    referer = "https://y.qq.com/",
+                ) as? OnlineResult.Success ?: continue
             val root = runCatching { JSONObject(resp.data.body) }.getOrNull() ?: continue
             val data = root.optJSONObject("req_0")?.optJSONObject("data") ?: continue
             val info = data.optJSONArray("midurlinfo")?.optJSONObject(0) ?: continue

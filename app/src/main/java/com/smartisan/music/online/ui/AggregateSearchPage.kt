@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -101,6 +102,8 @@ internal fun AggregateSearchPage(
     }
 
     var query by remember { mutableStateOf("") }
+    // [V214·保留现场] 结果列表滚动状态提升到页面级 remember：配合本页常驻挂载，切走再切回保留滚动位置。
+    val resultListState = rememberLazyListState()
     var selectedSourceId by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<OnlineTrack>>(emptyList()) }
     var failures by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -131,6 +134,8 @@ internal fun AggregateSearchPage(
             results = emptyList()
             failures = emptyList()
             notice = ""
+            // 新一次搜索从头展示；但切页返回不再触发（runSearch 只在用户点搜索时调用）。
+            runCatching { resultListState.scrollToItem(0) }
             val targets = searchSources
             if (targets.isEmpty()) {
                 loading = false
@@ -493,7 +498,7 @@ internal fun AggregateSearchPage(
                 }
             }
             else -> {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = resultListState) {
                     itemsIndexed(
                         items = visibleResults,
                         key = { _, t -> "${t.sourceId}|${t.id}" },

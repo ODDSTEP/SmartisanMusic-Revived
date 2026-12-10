@@ -384,6 +384,30 @@
     <string name="open_source_credits">Open source credits</string>
     <string name="open_source_credits_summary">This project stands on the shoulders of these projects</string>
     <string name="open_source_credits_title">Credits &amp; licenses</string>
-    <string name="open_source_credits_body">This project is forked from Mangi-11/SmartisanMusic-Revived (github.com/Mangi-11/SmartisanMusic-Revived), adding online music, plugin sources, USB DAC exclusive decoding, aggregate search and auto source switching; thanks to Mangi-11 for the revival work. It used SmartisanOS_APP_Ports original Music_8.1.0.apk as a reverse-engineering reference, then rebuilt the UI and playback pipeline. Online sources draw on LX Musics aggregate-search and source-protocol ideas, Netease streaming algorithms from the NeteaseCloudMusicApi ecosystem, Lazer for plugin compatibility, and yuHIFI / libsamplerate for USB audio. Thanks to all these authors for sharing. Each project remains under its own license; this project is GPL-3.0. Full credits and links are in the README "Acknowledgments" section on GitHub.</string>
+    <string name="open_source_credits_group_fork">Direct upstream (forked from)</string>
+    <string-array name="open_source_credits_fork">
+        <item>Mangi-11/SmartisanMusic-Revived - the direct upstream; local playback base and UI revival come from it</item>
+    </string-array>
+    <string name="open_source_credits_group_online">Credits of this project - online music</string>
+    <string-array name="open_source_credits_online">
+        <item>LX Music (lyswhut, Apache-2.0) - special thanks: aggregate search, auto source switching, QQ zzc signing, Migu signing and lyric endpoints were ported from it</item>
+        <item>NeteaseCloudMusicApi - reference for NetEase eAPI encryption and streaming</item>
+        <item>Lazer - reference for Bilibili plugin compatibility</item>
+    </string-array>
+    <string name="open_source_credits_group_audio">Credits of this project - audio chain (ideas only, code is our own)</string>
+    <string-array name="open_source_credits_audio">
+        <item>yuHIFI - Android bit-perfect USB playback ideas</item>
+        <item>libsamplerate (BSD) - vendored 0.2.2 resampling source, original notice retained</item>
+        <item>androidx/media - upstream of Media3 / ExoPlayer</item>
+    </string-array>
+    <string name="open_source_credits_group_upstream">Credits of the upstream project (quoted, by Mangi-11)</string>
+    <string-array name="open_source_credits_upstream">
+        <item>People-11 / SmartisanOS_APP_Port - provided the original Music_8.1.0.apk; reverse-engineered by upstream Mangi-11, this fork benefits too</item>
+    </string-array>
+    <string name="open_source_credits_group_license">License</string>
+    <string-array name="open_source_credits_license">
+        <item>This project GPL-3.0; LX Music Apache-2.0; libsamplerate BSD; original artwork rights remain with their owners</item>
+    </string-array>
     <string name="open_source_credits_view_readme">View full credits in browser</string>
+    <string name="online_comments">Comments</string>
 </resources>

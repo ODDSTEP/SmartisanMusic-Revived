@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -613,6 +614,9 @@ private fun openCoolapkProfile(context: android.content.Context) {
  * 内层 `revone_global_dialog_message_background` 白色直角内容 + 底部 `revone_dialog_button_bg_selector`。
  * 只展示 [VersionHighlights]，不写实现细节。
  */
+/** [V212] 版本更新 / 开源致谢两个弹窗共用同一正文高度，保证弹窗尺寸严格一致（内容多则内部滚动）。 */
+private val SharedDialogBodyHeight = 360.dp
+
 @Composable
 private fun VersionNotesDialog(onDismiss: () -> Unit) {
     com.smartisan.music.ui.components.SmartisanModal(
@@ -649,7 +653,7 @@ private fun VersionNotesDialog(onDismiss: () -> Unit) {
                     .cardTextureMonet(
                         R.drawable.revone_global_dialog_message_background
                     )
-                    .heightIn(max = 360.dp)
+                    .height(SharedDialogBodyHeight)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
@@ -706,13 +710,35 @@ private fun CreditsDialog(onDismiss: () -> Unit) {
             Column(
                 Modifier.fillMaxWidth()
                     .cardTextureMonet(R.drawable.revone_global_dialog_message_background)
-                    .heightIn(max = 380.dp)
+                    .height(SharedDialogBodyHeight)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
-                BasicText(
-                    stringResource(R.string.open_source_credits_body),
-                    style = settingsTextStyle(),
+                // [V211·排版修正] 复用「版本更新」弹窗的分组排版：分组标题 + ·列表，避免一整段文字挤在一起。
+                // 每组按「谁致谢谁」拆分，直接上游 / 本项目的致谢 / 上游项目的致谢 / 许可，彼此分明。
+                VersionNoteGroup(
+                    stringResource(R.string.open_source_credits_group_fork),
+                    stringArrayResource(R.array.open_source_credits_fork).toList(),
+                )
+                Spacer(Modifier.height(12.dp))
+                VersionNoteGroup(
+                    stringResource(R.string.open_source_credits_group_online),
+                    stringArrayResource(R.array.open_source_credits_online).toList(),
+                )
+                Spacer(Modifier.height(12.dp))
+                VersionNoteGroup(
+                    stringResource(R.string.open_source_credits_group_audio),
+                    stringArrayResource(R.array.open_source_credits_audio).toList(),
+                )
+                Spacer(Modifier.height(12.dp))
+                VersionNoteGroup(
+                    stringResource(R.string.open_source_credits_group_upstream),
+                    stringArrayResource(R.array.open_source_credits_upstream).toList(),
+                )
+                Spacer(Modifier.height(12.dp))
+                VersionNoteGroup(
+                    stringResource(R.string.open_source_credits_group_license),
+                    stringArrayResource(R.array.open_source_credits_license).toList(),
                 )
             }
             com.smartisan.music.ui.components.SmartisanDialogButton(

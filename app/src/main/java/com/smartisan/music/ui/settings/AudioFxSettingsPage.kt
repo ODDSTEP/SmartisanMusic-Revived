@@ -92,6 +92,11 @@ internal fun AudioFxSettingsPage(
     val directEngine = engineModeHere == com.smartisan.music.data.settings.EngineModeStore.Mode.DIRECT
     // [v20·零损失] EQ 会破坏逐字节直传，零损失开启时整页 EQ 置灰。
     val zeroLossEq by com.smartisan.music.data.settings.UsbZeroLossStore.enabled.collectAsState()
+    // [V216·独占边界] USB 独占时 PCM 由 UsbExclusiveAudioSink.handleBuffer 直接写 DAC，
+    // 绕过 delegate（DefaultAudioSink）里的 Sonic 变速处理器 → 变速/倒放在独占下不生效。
+    // 旧实现只在「零损失」时置灰，独占建立后开关仍可点但没效果；这里按真实独占状态一并置灰。
+    val usbExclusiveEstablished by
+        com.smartisan.music.playback.PlaybackPolicy.usbExclusiveEstablishedFlow.collectAsState()
     // [1.4.20·摒弃开关] fxUsable 不再依赖隐藏总闸（该字段已彻底删除），
     // 由引擎能力 + 零损失共同决定：DIRECT 无 PCM 或零损失模式下置灰并给出说明。
     val fxUsable = !directEngine && !zeroLossEq
@@ -443,7 +448,8 @@ internal fun AudioFxSettingsPage(
                 descOn = R.string.fx_gain_meter_on,
                 descOff = R.string.fx_gain_meter_off,
             )
-            // P2 倒放 [v20·零损失置灰]
+            // P2 倒放 [v20·零损失置灰；V216·独占下可用——倒放在 BASS 解码层完成，
+            // 输出已是倒序 PCM，不依赖被独占绕过的 Sonic/DSP 链。仅零损失（bit-perfect 承诺）下禁用。]
             SettingsSwitchDialogRow(
                 R.string.fx_reverse,
                 s.reverseEnabled,
@@ -454,7 +460,7 @@ internal fun AudioFxSettingsPage(
                 enabled = !zeroLossEq,
                 lockedSummary = if (zeroLossEq) stringResource(R.string.usb_zero_loss_locked) else null,
             )
-            // P2 变速 [v20·零损失置灰]
+            // P2 变速 [v20·零损失置灰；V216·USB 独占一并置灰]
             SettingsSwitchDialogRow(
                 R.string.fx_varispeed,
                 s.variSpeedEnabled,
@@ -462,8 +468,12 @@ internal fun AudioFxSettingsPage(
                 { reverbScope.launch { reverbStore?.setVariSpeedEnabled(it) } },
                 descOn = R.string.fx_varispeed_on,
                 descOff = R.string.fx_varispeed_off,
-                enabled = !zeroLossEq,
-                lockedSummary = if (zeroLossEq) stringResource(R.string.usb_zero_loss_locked) else null,
+                enabled = !zeroLossEq && !usbExclusiveEstablished,
+                lockedSummary = when {
+                    zeroLossEq -> stringResource(R.string.usb_zero_loss_locked)
+                    usbExclusiveEstablished -> stringResource(R.string.usb_exclusive_fx_locked)
+                    else -> null
+                },
             )
             SettingsValueRow(
                 R.string.fx_speed,

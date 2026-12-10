@@ -68,7 +68,7 @@ internal class StreamingPcmDataSource(
     private var xfade: PcmCrossfadeMixer? = null
     private var xfadeAttempted = false
     private val playbackModeActive: Boolean
-        get() = BassDspConfig.reverseEnabled() || BassDspConfig.playbackSpeedX100() != 100
+        get() = BassDspConfig.reverseEnabled()  // [V215] 变速已移交 ExoPlayer，不再影响 BASS/ffmpeg 数据面
 
     override fun addTransferListener(transferListener: TransferListener) {
         listeners.add(transferListener)

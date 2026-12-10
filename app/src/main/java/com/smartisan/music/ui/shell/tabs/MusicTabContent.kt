@@ -100,9 +100,16 @@ internal fun MusicTabContent(
     onSearchClick: () -> Unit,
 ) {
     var songsPageMounted by remember { mutableStateOf(destination == MusicDestination.Songs) }
+    // [V214·保留现场] 聚合搜索页访问后常驻（同歌曲页/专辑页）：query、源筛选、结果列表滚动位置不随切页销毁。
+    var aggregateSearchMounted by remember {
+        mutableStateOf(destination == MusicDestination.AggregateSearch)
+    }
     LaunchedEffect(destination) {
         if (destination == MusicDestination.Songs) {
             songsPageMounted = true
+        }
+        if (destination == MusicDestination.AggregateSearch) {
+            aggregateSearchMounted = true
         }
     }
     val activePageModifier =
@@ -153,9 +160,21 @@ internal fun MusicTabContent(
                     .pageLayer(active = destination == MusicDestination.Album),
         )
 
+        // [V214·保留现场] 聚合搜索页一旦访问即常驻；非活动页 zIndex 降低、不接收触摸，状态完整保留。
+        if (aggregateSearchMounted) {
+            com.smartisan.music.online.ui.AggregateSearchPage(
+                active = destination == MusicDestination.AggregateSearch,
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(bottom = playbackBarOverlayHeight)
+                        .pageLayer(active = destination == MusicDestination.AggregateSearch),
+            )
+        }
+
         when (destination) {
             MusicDestination.Songs -> Unit
             MusicDestination.Album -> Unit
+            MusicDestination.AggregateSearch -> Unit
             MusicDestination.Artist ->
                 ArtistPage(
                     mediaItems = mediaItems,
@@ -227,11 +246,6 @@ internal fun MusicTabContent(
                     onSearchClick = onSearchClick,
                     onTrackMoreClick = onLovedSongsTrackMoreClick,
                     onRemoveFavoriteMediaIds = onRemoveFavoriteMediaIds,
-                    modifier = activePageModifier,
-                )
-            MusicDestination.AggregateSearch ->
-                com.smartisan.music.online.ui.AggregateSearchPage(
-                    active = true,
                     modifier = activePageModifier,
                 )
             MusicDestination.Folder ->

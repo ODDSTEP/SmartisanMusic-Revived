@@ -405,8 +405,10 @@ internal object PcmDsp {
      * 只凭本方法 + 智能过渡决定是否走 BASS，从而避免 192kHz/24bit 高码率 FLAC
      * 因开个压限器就被赶进 BASS 流式管道触发 native 崩溃。
      */
+    // [V215·变速改造] 变速改由 ExoPlayer 的 PlaybackParameters 统一接管（全格式生效、进度条正确），
+    // 因此只有「倒放」仍需要走 BASS 流式解码。BASS 的 tempo 已停用，避免与 ExoPlayer 双重变速。
     fun needsPcmReverseOrSpeed(): Boolean =
-        BassDspConfig.reverseEnabled() || BassDspConfig.playbackSpeedX100() != 100
+        BassDspConfig.reverseEnabled()
 
     /** 清空混响历史，避免上一首/上一预设的尾音串到新曲（怪声来源之一）。 */
     private fun resetReverb() {

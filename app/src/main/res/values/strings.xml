@@ -350,6 +350,7 @@
     <string name="usb_zero_loss">零损失（Bit-perfect）</string>
     <string name="usb_zero_loss_hint">开启后 PCM 逐字节直传、不重采样不重编码；需 USB 独占。DAC 支持硬件音量时音量走 DAC、不影响直传，不支持时需系统音量满档。开启时 EQ/压限/混响/响度平衡/爆豆音/打碟音等会禁用</string>
     <string name="usb_zero_loss_locked">零损失下已禁用</string>
+    <string name="usb_exclusive_fx_locked">USB 独占下不可用</string>
     <string name="usb_zero_loss_need_usb">需先开 USB 独占</string>
     <string name="usb_zero_loss_need_engine">系统直读引擎下无效</string>
     <string name="usb_zero_loss_rejected_hw">当前 DAC 的硬件音量未通过写入验证，开启零损失有满档爆音伤耳风险，已阻止开启。请换用支持硬件音量的 DAC，或关闭 USB 独占。</string>
@@ -430,10 +431,10 @@
     <string name="fx_gain_meter_on">已开启：在「音频输出」面板显示实时峰值、数字余量与削波计数。</string>
     <string name="fx_gain_meter_off">已关闭：不显示实时电平。</string>
     <string name="fx_reverse">倒放</string>
-    <string name="fx_reverse_on">已开启：当前曲目倒序播放。</string>
+    <string name="fx_reverse_on">已开启：当前曲目倒序播放。\n\n适用：本地普通格式、DSD/APE（转码后倒放）、在线歌曲（需先缓存完整首歌，起播会慢一些）。\n说明：极少数特殊容器可能无法倒放，届时会按正常顺序播放，不会影响正常播放。</string>
     <string name="fx_reverse_off">已关闭：正常顺序播放。</string>
     <string name="fx_varispeed">变速播放</string>
-    <string name="fx_varispeed_on">已开启：按下方速度变速不变调播放。</string>
+    <string name="fx_varispeed_on">已开启：按下方速度变速不变调播放。\n\n全部格式均生效，包括在线歌曲与 DSD/APE；播放进度按变速后的实际速度推进。</string>
     <string name="fx_varispeed_off">已关闭：原速播放。</string>
     <string name="fx_speed">播放速度</string>
     <string name="fx_speed_value">%1$.2fx</string>
@@ -503,6 +504,7 @@
     <string name="online_change_collection">更改收藏夹</string>
     <string name="online_cancel_favorite">取消收藏</string>
     <string name="online_view_uploader">查看UP主</string>
+    <string name="online_comments">评论</string>
     <string name="download">下载</string>
     <string name="download_quality">下载品质</string>
     <string name="transit_stream">取流中转</string>
@@ -524,6 +526,29 @@
     <string name="open_source_credits">开源致谢</string>
     <string name="open_source_credits_summary">本项目站在这些开源项目的肩膀上</string>
     <string name="open_source_credits_title">开源致谢与许可</string>
-    <string name="open_source_credits_body">本项目 fork 自 Mangi-11/SmartisanMusic-Revived（github.com/Mangi-11/SmartisanMusic-Revived），在其基础上新增在线音乐、插件音源、USB DAC 独占、聚合搜索与自动换源等能力，感谢 Mangi-11 的逆向复刻工作；原版 Music_8.1.0.apk 由 SmartisanOS_APP_Port 提供的原版 Music_8.1.0.apk 做逆向参考，重做了界面与播放链路；在线部分参考 LX Music（lyswhut/lx-music-desktop / mobile）的聚合搜索与音源协议思路，网易取流算法参考 NeteaseCloudMusicApi 生态，B站插件兼容 Lazer，USB 独占参考 yuHIFI 与 libsamplerate。感谢这些项目作者的公开分享。 各项目按各自许可证使用，本项目采用 GPL-3.0；完整致谢与链接见 GitHub 仓库 README 的「致谢」章节。</string>
+    <string name="open_source_credits_group_fork">直接上游（本项目 fork 自）</string>
+    <string-array name="open_source_credits_fork">
+        <item>Mangi-11/SmartisanMusic-Revived —— 本项目的直接上游，本地播放底座与界面复刻来自它</item>
+    </string-array>
+    <string name="open_source_credits_group_online">本项目致谢 · 在线音乐</string>
+    <string-array name="open_source_credits_online">
+        <item>LX Music（lyswhut，Apache-2.0）—— 重点致谢：聚合搜索与自动换源、QQ zzc 签名、咪咕签名、歌词接口均移植自它</item>
+        <item>NeteaseCloudMusicApi —— 网易云 eAPI 加密与取流算法参考</item>
+        <item>Lazer —— B站插件兼容参考</item>
+    </string-array>
+    <string name="open_source_credits_group_audio">本项目致谢 · 音频链路（思路参考，代码自研）</string>
+    <string-array name="open_source_credits_audio">
+        <item>yuHIFI —— Android bit-perfect USB 播放思路</item>
+        <item>libsamplerate（BSD）—— 内置 0.2.2 重采样源码，保留原始版权声明</item>
+        <item>androidx/media —— Media3 / ExoPlayer 上游</item>
+    </string-array>
+    <string name="open_source_credits_group_upstream">上游项目的致谢（原文引用，署名 Mangi-11）</string>
+    <string-array name="open_source_credits_upstream">
+        <item>People-11 / SmartisanOS_APP_Port —— 提供原版 Music_8.1.0.apk，由上游 Mangi-11 逆向分析资源与动画时序，本项目 fork 后同样受益</item>
+    </string-array>
+    <string name="open_source_credits_group_license">许可</string>
+    <string-array name="open_source_credits_license">
+        <item>本项目 GPL-3.0；LX Music Apache-2.0；libsamplerate BSD；原版美术素材权利归各自权利人</item>
+    </string-array>
     <string name="open_source_credits_view_readme">在浏览器中查看完整致谢</string>
 </resources>

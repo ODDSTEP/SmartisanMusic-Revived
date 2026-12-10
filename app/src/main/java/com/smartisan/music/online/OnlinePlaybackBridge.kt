@@ -317,10 +317,19 @@ object OnlinePlaybackBridge {
         } else ready
 
         val url = enriched.streamUrl ?: return null
+        // [V216·在线流倒放] BASS 只能打开本地文件/pfd，HTTP 直链进不了倒放链路。
+        // 开启倒放时改为「先缓存成本地文件再播」，BASS 就能对该文件做倒放；
+        // 容器不被 BASS 支持时自动回退系统解码（正常播放、无倒放），不会播不了。
+        // 代价：开倒放后在线曲需等缓存完成才起播（日志与 UI 弹窗已说明）。
+        val needBassReverse =
+            com.smartisan.music.playback.BassDspConfig.reverseEnabled()
+        if (needBassReverse) {
+            AppLog.i(TAG, "倒放开启：在线流改走缓存以支持倒放: ${ready.title}")
+        }
         // [V169·直接在线播放] m4a/mp4(AAC) 不再整首下载：登记请求头后把 http URL 直接交给
         // Media3（TranscodingDataSource 对 http(s) 直通 DefaultHttpDataSource），实现边下边播、
         // 点开即响。flac 容器保守走原缓存路径（Media3 对 flac-in-mp4 支持未知，避免踩坑）。
-        if (ready.streamMime != "audio/flac") {
+        if (ready.streamMime != "audio/flac" && !needBassReverse) {
             OnlineStreamHeaders.register(url, ready.headers)
             AppLog.i(TAG, "在线流直连入队（不下载）: ${ready.title} host=${OnlineHttpClient.hostOf(url)}")
             return buildMediaItem(enriched, Uri.parse(url))

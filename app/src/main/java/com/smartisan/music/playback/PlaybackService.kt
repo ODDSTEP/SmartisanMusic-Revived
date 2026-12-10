@@ -19,6 +19,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -1458,6 +1459,15 @@ class PlaybackService : MediaLibraryService() {
                 playbackSettingsSnapshot = settings
                 // 1.3.4：设置变化时立即同步 DSP 音效链与两个播放策略开关
                 PcmDsp.configure(settings)
+                // [V215·变速改造] 变速交给 ExoPlayer PlaybackParameters：全格式（在线/DSD/APE 也）生效，
+                // 且 position/duration 随速度走，进度条不再「歌播完还没走完」。pitch=1.0 保持不变调。
+                runCatching {
+                    val speed =
+                        if (settings.variSpeedEnabled) {
+                            (settings.playbackSpeedX100 / 100f).coerceIn(0.5f, 2f)
+                        } else 1f
+                    player?.playbackParameters = PlaybackParameters(speed)
+                }
                 // [1.4.20·P0] 播放/暂停淡入淡出开关实时生效
                 playbackStartFadeController.setEnabled(settings.playPauseFadeEnabled, player)
                 // [1.4.21·P2] 软件音量平滑接力+读回：注入实例并实时同步开关。

@@ -92,13 +92,22 @@ internal class BassPcmDataSource(
         )
         stream = s
         // [1.4.20·P2] 应用倒放/变速（BASS_FX 衍生 handle），必须在取 PCM 前。
+        // [V215] BASS 只做倒放；变速由 ExoPlayer PlaybackParameters 统一处理（避免双重变速、
+        // 且在线流/DSD/APE 也能变速）。这里固定 speed=100，不再创建 tempo 衍生 handle。
         val modeNotes = s.applyPlaybackMode(
             reverse = BassDspConfig.reverseEnabled(),
-            speedX100 = BassDspConfig.playbackSpeedX100(),
+            speedX100 = 100,
         )
-        val speedChanged = BassDspConfig.playbackSpeedX100() != 100
+        val speedChanged = false
         if (modeNotes.isNotBlank()) {
             AppLog.i("Bass", "播放模式：$modeNotes（P2）")
+        }
+        // [V216·安全闸门] BASS 解 ≥96kHz 高码率会 native SIGSEGV（真机反复闪退铁证）。
+        // 转码后的 DSD 固定 44.1kHz、APE 多为 44.1/48kHz，安全；但高解析 APE 转出的 FLAC
+        // 可能 ≥96kHz，此时必须抛异常让上层回退系统解码，宁可无倒放也不能崩。
+        if (s.sampleRate >= 96_000) {
+            runCatching { s.close() }
+            throw java.io.IOException("高解析(≥96kHz)不进入 BASS 以防 native 崩溃: ${s.sampleRate}Hz")
         }
         // [1.4.25·PCM可观测性] coerce 前的原始采样率与变速倍率留一帧，
         // 变调/怪声时可直接对比"源率 vs 实际输出率 vs 变速"三者，不必靠猜。
@@ -238,7 +247,7 @@ internal class BassPcmDataSource(
         // mixer 挂的是源 handle，而倒放/变速播放读的是 BASS_FX 衍生 handle，两者数据面不一致；
         // 交叉淡化与衍生 handle 叠加正是真机"开倒放/变速后点歌约 2 秒 SIGSEGV"的触发组合。
         // 此时智能过渡仍生效（SMC 音量包络那条链独立），只是不让 mixer 碰衍生 handle。
-        val playbackModeActive = BassDspConfig.reverseEnabled() || BassDspConfig.playbackSpeedX100() != 100
+        val playbackModeActive = BassDspConfig.reverseEnabled()  // [V215] 变速已移交 ExoPlayer，不再影响 BASS/ffmpeg 数据面
         // 判断是否进入交叉淡化窗口：智能过渡开 + 未试过 + 剩余 ≤ 淡化时长 + 有下一曲。
         if (!xfadeAttempted && !playbackModeActive &&
             BassCrossfadeQueue.crossfadeAllowed() && // [1.4.42·方向B] 开关开且随机播放才叠加；顺序播放走 gapless

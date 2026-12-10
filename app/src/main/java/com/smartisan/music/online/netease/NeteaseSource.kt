@@ -95,8 +95,19 @@ class NeteaseSource(private val context: Context) : OnlineSource {
         withContext(Dispatchers.IO) {
             val params = NeteaseCrypto.eapi(path, payload)
             val body = FormBody.Builder().add("params", params).build()
+            // [V214] EAPI 400「参数错误」根因：网易服务端要求一套客户端头，裸请求（只带 params）会被判参数错误。
+            // 参照 NeteaseCloudMusicApi / LX 源脚本的标准头补齐；登录态 cookieHeaders 仍叠加在上。
+            // 登录 Cookie 与客户端基础 Cookie 必须合成一个 Cookie 头（同名 header 会被覆盖）。
+            val userCookie = loadCred()?.cookie?.takeIf { it.isNotEmpty() }
+            val baseCookie = listOf("os=pc", "appver=3.1.10", "versioncode=140", "buildver=2026-12-10")
+            val fullCookie = (baseCookie + listOfNotNull(userCookie)).joinToString("; ")
+            val eapiHeaders = listOf(
+                "User-Agent: Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36",
+                "Content-Type: application/x-www-form-urlencoded",
+                "Cookie: $fullCookie",
+            )
             val resp = when (val r = OnlineHttpClient.post(
-                "$BASE$path", body, headers = cookieHeaders(),
+                "$BASE$path", body, headers = eapiHeaders,
             )) {
                 is OnlineResult.Success -> r.data
                 is OnlineResult.Error -> return@withContext OnlineResult.Error(r.reason)

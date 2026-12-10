@@ -50,6 +50,8 @@ internal data class PlaybackMoreActionCallbacks(
     val onOnlineAddNext: () -> Unit = {},
     val onOnlineChangeCollection: () -> Unit = {},
     val onOnlineViewArtist: () -> Unit = {},
+    // [V214·评论页] 非B站在线曲目「评论」入口（B站仍保留「查看UP主」）。
+    val onOnlineViewComments: () -> Unit = {},
     val onOnlineDownload: () -> Unit = {},
     // [V172] 在线曲目「喜欢/取消喜欢」= 平台侧点赞/取消点赞（与本地「我喜欢」是两个概念）。
     val onOnlineLikeToggle: () -> Unit = {},
@@ -67,13 +69,15 @@ internal fun PlaybackMoreActionsOverlay(
     callbacks: PlaybackMoreActionCallbacks,
     onlineMode: Boolean = false,
     onlineLiked: Boolean = false,
+    // [V214] 当前在线曲目是否 B站：B站保留「查看UP主」，其它平台改为「评论」。
+    isBilibili: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     PlaybackBottomPanel(visible, callbacks.onDismissRequest, modifier) {
         SmartisanMenuTitleBar(stringResource(R.string.select_action), callbacks.onDismissRequest)
         val items =
             if (onlineMode) {
-                buildOnlineMoreActions(callbacks, onlineLiked)
+                buildOnlineMoreActions(callbacks, onlineLiked, isBilibili)
             } else {
                 buildMoreActions(
                     favoriteEnabled,
@@ -260,6 +264,7 @@ private data class MoreActionItem(
 private fun buildOnlineMoreActions(
     callbacks: PlaybackMoreActionCallbacks,
     liked: Boolean,
+    isBilibili: Boolean = true,
 ): List<MoreActionItem> = listOf(
     MoreActionItem(
         labelRes = R.string.online_add_next,
@@ -273,11 +278,20 @@ private fun buildOnlineMoreActions(
         pressedIconRes = R.drawable.menu_icon_star,
         onClick = callbacks.onOnlineChangeCollection,
     ),
-    MoreActionItem(
-        labelRes = R.string.online_view_uploader,
-        iconRes = R.drawable.more_select_icon_artist,
-        onClick = callbacks.onOnlineViewArtist,
-    ),
+    // [V214] B站才有「UP主」概念；其它音乐平台改为「评论」，点开本 App 内的评论页。
+    if (isBilibili) {
+        MoreActionItem(
+            labelRes = R.string.online_view_uploader,
+            iconRes = R.drawable.more_select_icon_artist,
+            onClick = callbacks.onOnlineViewArtist,
+        )
+    } else {
+        MoreActionItem(
+            labelRes = R.string.online_comments,
+            iconRes = R.drawable.more_select_icon_comment,
+            onClick = callbacks.onOnlineViewComments,
+        )
+    },
     // [V173·下载入口] 大播放页在线曲目也可直接下载到本地库
     MoreActionItem(
         labelRes = R.string.download,

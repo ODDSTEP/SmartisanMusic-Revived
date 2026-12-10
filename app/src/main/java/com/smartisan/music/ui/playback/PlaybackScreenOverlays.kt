@@ -37,6 +37,9 @@ internal fun PlaybackMoreActionOverlays(
     onOnlineAddNext: () -> Unit = {},
     onOnlineChangeCollection: () -> Unit = {},
     onOnlineViewArtist: () -> Unit = {},
+    // [V214·评论页] 非B站在线曲目打开评论
+    onOnlineViewComments: () -> Unit = {},
+    isBilibili: Boolean = false,
     onOnlineDownload: () -> Unit = {},
     onOnlineLikeToggle: () -> Unit = {},
 ) {
@@ -50,6 +53,7 @@ internal fun PlaybackMoreActionOverlays(
         shareEnabled = shareEnabled,
         onlineMode = onlineMode,
         onlineLiked = onlineLiked,
+        isBilibili = isBilibili,
         callbacks =
             PlaybackMoreActionCallbacks(
                 onAddToPlaylistClick = onAddToPlaylistClick,
@@ -65,6 +69,7 @@ internal fun PlaybackMoreActionOverlays(
                 onOnlineAddNext = onOnlineAddNext,
                 onOnlineChangeCollection = onOnlineChangeCollection,
                 onOnlineViewArtist = onOnlineViewArtist,
+                onOnlineViewComments = onOnlineViewComments,
                 onOnlineDownload = onOnlineDownload,
                 onOnlineLikeToggle = onOnlineLikeToggle,
             ),

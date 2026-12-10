@@ -189,6 +189,8 @@ fun PlaybackScreen(
     // [V172] 在线曲目：更改收藏夹面板 + 点赞状态（大播放页直接做，不再提示去别处）
     var onlineManageTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     var onlineLiked by remember { mutableStateOf(false) }
+    // [V214·评论页] 当前要查看评论的在线曲目（非B站平台从「查看UP主」改造而来）。
+    var commentsTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     var currentVisualPage by rememberSaveable { mutableStateOf(PlaybackVisualPage.Cover) }
     var keepLyricsScreenAwake by rememberSaveable { mutableStateOf(false) }
     var sleepTimerWasActive by remember { mutableStateOf(false) }
@@ -1521,6 +1523,9 @@ fun PlaybackScreen(
                 com.smartisan.music.online.OnlinePlaybackBridge.isOnline(it)
             } == true,
             onlineLiked = onlineLiked,
+            // [V214] B站保留「查看UP主」，其它平台显示「评论」。
+            isBilibili = state.mediaItem?.let { com.smartisan.music.online.OnlinePlaybackBridge.trackFromMediaItem(it) }
+                ?.sourceId == "bilibili",
             onOnlineAddNext = {
                 showMorePanel = false
                 state.mediaItem?.let { item ->
@@ -1551,6 +1556,12 @@ fun PlaybackScreen(
                         com.smartisan.music.online.OnlineIntents.openUploader(context, track)
                     }
                 }
+            },
+            // [V214·评论页] 非B站在线曲目打开本 App 内评论页
+            onOnlineViewComments = {
+                showMorePanel = false
+                commentsTrack =
+                    state.mediaItem?.let { com.smartisan.music.online.OnlinePlaybackBridge.trackFromMediaItem(it) }
             },
             // [V173·下载入口] 大播放页在线曲目下载
             onOnlineDownload = {
@@ -1611,6 +1622,21 @@ fun PlaybackScreen(
                         onlineManageTrack = null
                         context.toastText(msg)
                     },
+                )
+            }
+        }
+        // [V214·评论页] 非B站在线曲目的评论弹层（本土化只读评论：热门/最新 + 分页）。
+        commentsTrack?.let { track ->
+            val source = com.smartisan.music.online.SourceRegistry.get(track.sourceId)
+            if (source != null) {
+                val platformKey = com.smartisan.music.online.SourceRegistry.platformKeyOf(source).ifEmpty { track.sourceId }
+                // 酷狗 id 可能是逗号分隔多 hash；取第一个作为评论主体。
+                val songId = track.id.substringBefore(',').removePrefix("MUSIC_")
+                com.smartisan.music.online.ui.CommentsDialog(
+                    platformKey = platformKey,
+                    songId = songId,
+                    title = track.title,
+                    onDismiss = { commentsTrack = null },
                 )
             }
         }

@@ -1860,6 +1860,29 @@ internal class TranscodingDataSource(
                 "pos=${dataSpec.position} len=${dataSpec.length} " +
                 "needsTranscode=$needs cacheReady=${target != null}",
         )
+        // [V216·DSD/APE 倒放] 转码产物是本地 FLAC（DSD 固定 44.1kHz），BASS 有 flac 插件能解。
+        // 开了倒放时把转码后的 FLAC 交给 BASS 解码，倒放才真正生效；失败/高码率则回退系统解码。
+        if (target != null && BassDspConfig.reverseEnabled() && BassEngine.isReady) {
+            val bassSource = BassPcmDataSource(context, effectiveSpec.uri)
+            listeners.forEach { bassSource.addTransferListener(it) }
+            try {
+                val length = bassSource.open(effectiveSpec)
+                delegate = bassSource
+                AppLog.i(
+                    "ApeTranscoder",
+                    "DSD/APE 转码后走 BASS 倒放: ${target.name} " +
+                        "rate=${bassSource.javaClass.simpleName}",
+                )
+                return length
+            } catch (t: Throwable) {
+                AppLog.w(
+                    "ApeTranscoder",
+                    "转码 FLAC 进 BASS 失败，回退系统解码(无倒放): ${t.message}",
+                )
+                runCatching { bassSource.close() }
+            }
+        }
+
         val source = upstreamFactory.createDataSource()
         listeners.forEach { source.addTransferListener(it) }
         delegate = source
