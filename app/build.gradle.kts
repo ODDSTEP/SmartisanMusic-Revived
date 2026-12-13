@@ -51,8 +51,9 @@ android {
         // [V178] 在线卡片统一标准卡/输入法焦点根治/编辑收藏夹保存入口修复。
         // [V205] 取流兜底链 + LX 全源逆向：酷狗 v5 签名、咪咕签名与取流、酷狗/酷我歌词、换源版本一致性。
         // [V219] 聚合搜索卡死真因（挂起 scrollToItem）；[V220] 内置插件卸载后复活。
-        versionCode = 142
-        versionName = "1.6.9"
+        // [V223] 隐藏播放中歌曲文件夹闪退；VersionHighlights 版本漂移。
+        versionCode = 143
+        versionName = "1.6.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
