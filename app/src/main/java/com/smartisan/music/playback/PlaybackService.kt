@@ -1091,7 +1091,8 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // [1.4.20·路径A] 无论何种切歌，都先把"当前曲→下一曲"喂给交叉淡化队列桥，
             // 让当前曲 DataSource 在尾部窗口能预取下一曲。这段对所有 reason 生效。
-            updateCrossfadeQueue()
+            // [V223] 队列删项触发的 transition 里 timeline 可能处于过渡态，这里也兜一层。
+            runCatching { updateCrossfadeQueue() }
             // [1.4.20·P1 ReplayGain] 每次切歌后台读当前曲目标签增益并注入 DSP（两条链都生效）。
             if (mediaItem != null) applyReplayGainForItem(mediaItem)
             val playbackPlayer = player ?: return
@@ -1138,22 +1139,30 @@ class PlaybackService : MediaLibraryService() {
     /** [1.4.20·路径A] 把播放器队列的当前曲/下一曲推给 BASS 交叉淡化桥。 */
     private fun updateCrossfadeQueue() {
         val pl = player ?: return
-        val idx = pl.currentMediaItemIndex
-        if (idx < 0) return
-        val current = pl.getMediaItemAt(idx).localConfiguration?.uri
-        val nextUri = if (idx + 1 < pl.mediaItemCount) {
-            pl.getMediaItemAt(idx + 1).localConfiguration?.uri
-        } else null
-        BassCrossfadeQueue.update(current, nextUri)
-        // [1.4.42·方向B] 同步随机播放状态给真混音桥：仅随机播放才允许 crossfade 叠加，
-        // 顺序播放（专辑/Live）走 gapless 尊重歌曲自带淡入淡出。
-        BassCrossfadeQueue.shuffleEnabled = pl.shuffleModeEnabled
-        // [1.4.20·Morvanium] 智能过渡开启时后台预分析当前曲与下一曲（切歌即预热，读尾部时零阻塞）。
-        if (com.smartisan.music.data.settings.SmartCrossfadeStore.currentEnabled() && BassEngine.isReady) {
-            serviceScope.launch(Dispatchers.IO) {
-                current?.let { MorvaniumAnalyzer.analyze(this@PlaybackService, it) }
-                nextUri?.let { MorvaniumAnalyzer.analyze(this@PlaybackService, it) }
+        // [V223] 队列在"隐藏文件夹/排除目录"时会被同步删项，onMediaItemTransition
+        // 可能与删除穿插触发；此时 ExoPlayer 的 timeline 处于过渡态，按 index 取 item
+        // 会抛 ArrayIndexOutOfBoundsException。这里整体兜住，失败最多是这一次不淡化，
+        // 绝不能把播放器进程带崩。当前曲改用 currentMediaItem 直接取，不再按 -1 索引访问。
+        runCatching {
+            val current = pl.currentMediaItem?.localConfiguration?.uri
+            val idx = pl.currentMediaItemIndex
+            val nextUri =
+                if (idx >= 0 && idx + 1 < pl.mediaItemCount) {
+                    runCatching { pl.getMediaItemAt(idx + 1).localConfiguration?.uri }.getOrNull()
+                } else null
+            BassCrossfadeQueue.update(current, nextUri)
+            // [1.4.42·方向B] 同步随机播放状态给真混音桥：仅随机播放才允许 crossfade 叠加，
+            // 顺序播放（专辑/Live）走 gapless 尊重歌曲自带淡入淡出。
+            BassCrossfadeQueue.shuffleEnabled = pl.shuffleModeEnabled
+            // [1.4.20·Morvanium] 智能过渡开启时后台预分析当前曲与下一曲。
+            if (com.smartisan.music.data.settings.SmartCrossfadeStore.currentEnabled() && BassEngine.isReady) {
+                serviceScope.launch(Dispatchers.IO) {
+                    current?.let { MorvaniumAnalyzer.analyze(this@PlaybackService, it) }
+                    nextUri?.let { MorvaniumAnalyzer.analyze(this@PlaybackService, it) }
+                }
             }
+        }.onFailure { e ->
+            AppLog.w("CrossfadeQueue", "更新交叉淡化队列失败（已忽略，不影响播放）: ${e.message}")
         }
     }
 

@@ -25,6 +25,17 @@ import kotlinx.coroutines.runBlocking
  * 机械拆分原则：方法体逐字搬移，通过 `with(service)` 访问宿主字段，行为不变。
  * 这 8 个方法无契约判据锁定（V134~V147 均未断言其内部字符串），纯查询逻辑。
  */
+/**
+ * [V223] 隐藏队列项的删除判据（纯函数，便于行为测试）。
+ * 正在播放的那一首即便被判定为隐藏也要保留，否则 ExoPlayer 在删项与 transition
+ * 回调交错的过渡态里按 -1 索引取 item 会直接崩进程。
+ */
+internal fun shouldRemoveHiddenQueuedItem(
+    mediaId: String,
+    currentMediaId: String?,
+    hidden: Boolean,
+): Boolean = hidden && mediaId != currentMediaId
+
 internal class PlaybackQueueResolver(private val service: PlaybackService) {
 
     fun getAudioItems(forceRefresh: Boolean = false): List<MediaItem> = with(service) {
@@ -227,10 +238,22 @@ internal class PlaybackQueueResolver(private val service: PlaybackService) {
     }
 
     fun removeHiddenQueuedItems(exclusions: LibraryExclusions) = with(service) {
-        (player as? ExoPlayer)?.removeMediaItemsMatching { item ->
+        val exo = player as? ExoPlayer ?: return
+        // [V223·隐藏文件夹闪退] 正在播的这一首即使也被判定为隐藏，也**不能**从队列里抽走：
+        // `removeMediaItemsMatching` 会同步触发 onMediaItemTransition，ExoPlayer 在队列
+        // 一边删一边回调的过渡态里取 index 会得到 -1，最终在 updateCrossfadeQueue 里
+        // 抛 ArrayIndexOutOfBoundsException（length=0; index=-1）整进程崩溃。
+        // 隐藏正在播的文件不影响它继续播完（ Uri/FD 已打开；系统隐藏只是 MediaStore 不再索引）。
+        val currentId = runCatching { exo.currentMediaItem?.mediaId }.getOrNull()
+        exo.removeMediaItemsMatching { item ->
             val relativePath = item.mediaMetadata.extras
                 ?.getString(LocalAudioLibrary.RelativePathExtraKey)
-            exclusions.isMediaHidden(item.mediaId, relativePath)
+            val hidden = exclusions.isMediaHidden(item.mediaId, relativePath)
+            val remove = shouldRemoveHiddenQueuedItem(item.mediaId, currentId, hidden)
+            if (hidden && !remove) {
+                AppLog.i("QueueHidden", "保留正在播放的隐藏项: ${item.mediaId}")
+            }
+            remove
         }
     }
 }
