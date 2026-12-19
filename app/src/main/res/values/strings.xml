@@ -289,15 +289,15 @@
     <string name="usb_exclusive_notice_risk">注意：部分手机搭配 USB DAC 开启后可能无声、爆音、卡顿或断续（部分骁龙 8 Gen 3 / 8 Elite 机型搭配某些小尾巴的反馈更多）。出现异常请关闭独占，或更换 DAC / 数据线。</string>
     <string name="usb_exclusive_notice_recommended">检测到当前歌曲 %1$s，系统输出 %2$s：常规播放会被重采样（SRC），建议开启 USB 独占来绕过。\n\n%3$s</string>
     <string name="usb_exclusive_notice_no_need">当前歌曲 %1$s 与系统输出 %2$s 一致，通常不需要开启 USB 独占。\n\n%3$s</string>
-    <string name="usb_exclusive_notice_no_dac">当前未检测到 USB DAC，暂时不用开；连接 DAC 后会自动判断。\n\n%3$s</string>
-    <string name="usb_exclusive_notice_not_playing">检测到 USB DAC（%1$s）。播放歌曲后会自动判断是否需要：歌曲采样率与系统输出不一致时会建议开启。\n\n%3$s</string>
-    <string name="usb_exclusive_notice_unknown">暂时读不到系统输出采样率，播放歌曲后再自动判断。\n\n%3$s</string>
-    <string name="usb_exclusive_advice_recommended">自动判断：建议开启（当前歌曲 %1$s，系统输出 %2$s）</string>
-    <string name="usb_exclusive_advice_no_need">自动判断：可以不开（当前歌曲 %1$s 与系统输出一致）</string>
-    <string name="usb_exclusive_advice_no_dac">自动判断：未检测到 USB DAC，暂时不用开</string>
-    <string name="usb_exclusive_advice_not_playing">自动判断：播放歌曲后自动确认是否需要开</string>
-    <string name="usb_exclusive_advice_unknown">自动判断：读不到系统输出采样率</string>
-    <string name="usb_exclusive_advice_unknown_dac">自动判断：读不到系统输出采样率（DAC：%1$s）</string>
+    <string name="usb_exclusive_notice_no_dac">当前未检测到 USB DAC，暂时不用开；连接 DAC 后会自动判断。\n\n%1$s</string>
+    <string name="usb_exclusive_notice_not_playing">检测到 USB DAC（%1$s）。播放歌曲后会自动判断是否需要：歌曲采样率与系统输出不一致时会建议开启。\n\n%2$s</string>
+    <string name="usb_exclusive_notice_unknown">暂时读不到系统输出采样率，播放歌曲后再自动判断。\n\n%1$s</string>
+    <string name="usb_exclusive_advice_recommended">建议开启（当前歌曲 %1$s，系统输出 %2$s）</string>
+    <string name="usb_exclusive_advice_no_need">可以不开（当前歌曲 %1$s 与系统输出一致）</string>
+    <string name="usb_exclusive_advice_no_dac">未检测到 USB DAC，暂时不用开</string>
+    <string name="usb_exclusive_advice_not_playing">播放歌曲后自动确认是否需要开</string>
+    <string name="usb_exclusive_advice_unknown">读不到系统输出采样率</string>
+    <string name="usb_exclusive_advice_unknown_dac">读不到系统输出采样率（DAC：%1$s）</string>
     <!-- 1.4.19 S07 智能过渡 / 1.4.42 方向B：gapless优先 + 交叉淡化可选 -->
     <string name="smart_crossfade">智能过渡</string>
     <string name="smart_crossfade_desc_on">已开启：随机播放时在歌曲间做交叉淡化（消除死寂）；顺序播放（专辑/Live）始终无缝衔接、尊重歌曲自带的淡入淡出与尾部静音，不叠加不淡化。</string>

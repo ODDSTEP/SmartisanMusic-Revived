@@ -95,21 +95,24 @@ class V228ContractTest {
     }
 
     @Test
-    fun `1_6_11安卓版暂不启用平板多窗口_手机仍锁竖屏`() {
+    fun `安卓手机版锁竖屏_平板UI隔离`() {
+        // [1.6.12 修复版] 手机版回退为 1.6.11 形态；平板/PC 技术在 HD 独立应用里继续验收，
+        // 这里守护「不带进本包」而不是断言它们被启用。
         val policy = read("src/main/java/com/smartisan/music/data/settings/TabletWindowPolicy.kt")
-        assertTrue("UI 开关常量为 false（平板 UI 暂不随安卓版发布）", policy.contains("const val UI_ENABLED = false"))
+        assertTrue("UI 开关关闭", policy.contains("const val UI_ENABLED = false"))
 
         val pages = read("src/main/java/com/smartisan/music/ui/settings/SettingsPages.kt")
         assertTrue("设置区受 UI_ENABLED 控制", pages.contains("TabletWindowPolicy.UI_ENABLED &&"))
         val shell = read("src/main/java/com/smartisan/music/ui/shell/MusicAppShell.kt")
-        assertTrue("侧轨受 UI_ENABLED 控制", shell.contains("TabletWindowPolicy.UI_ENABLED &&"))
+        assertTrue("侧轨/桌面受 UI_ENABLED 控制", shell.contains("TabletWindowPolicy.UI_ENABLED &&"))
 
         val manifest = read("src/main/AndroidManifest.xml")
-        assertTrue("1.6.11 仍锁竖屏", manifest.contains("android:screenOrientation=\"portrait\""))
-        assertFalse("不声明 resizeableActivity（仍沿用原样）", manifest.contains("android:resizeableActivity"))
+        assertTrue("手机锁竖屏", manifest.contains("android:screenOrientation=\"portrait\""))
+        assertFalse("不带自由窗口", manifest.contains("android:resizeableActivity=\"true\""))
+        assertFalse("不带 configChanges 自处理旋转", manifest.contains("android:configChanges="))
 
         val activity = read("src/main/java/com/smartisan/music/MainActivity.kt")
-        assertFalse("MainActivity 未做运行时横屏解锁", activity.contains("SCREEN_ORIENTATION_PORTRAIT"))
+        assertFalse("MainActivity 不做运行时方向覆写", activity.contains("requestedOrientation ="))
 
         val support = read("src/main/java/com/smartisan/music/data/settings/SystemMultiWindowSupport.kt")
         assertTrue("检测当前多窗口状态", support.contains("isInMultiWindowMode"))

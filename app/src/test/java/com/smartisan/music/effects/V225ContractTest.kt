@@ -55,7 +55,11 @@ class V225ContractTest {
                 .substringBefore("} else {")
         assertTrue("关→开分支只弹窗", onBranch.contains("showUsbExclusiveNotice = true"))
         assertFalse("关→开分支不得直接开启", onBranch.contains("setUsbExclusiveEnabled(true)"))
+        // [方案 B] 结论仍显示在设置里，但必须挂在开关的 summary 上，
+        // 不能作为卡片内独立裸文本行（那会把音频输出白卡拦腰截断）。
         assertTrue("判断结论要显示在设置里", page.contains("usbAdviceLine"))
+        assertTrue("结论并入开关 summary", page.contains("summary = usbSummary") && page.contains("else -> usbAdviceLine"))
+        assertFalse("不再有独立的结论裸文本行", page.contains("BasicText(\n                    usbAdviceLine"))
         val strings = read("src/main/res/values/strings.xml")
         assertTrue("文案含建议开启结论", strings.contains("usb_exclusive_advice_recommended") && strings.contains("建议开启"))
         assertTrue("文案含可以不开结论", strings.contains("usb_exclusive_advice_no_need") && strings.contains("可以不开"))

@@ -19,9 +19,9 @@ enum class TabletWindowMode {
 
 object TabletWindowPolicy {
     /**
-     * [V229] 平板多窗口 UI 是否随当前版本发布。
-     * 1.6.11 只有安卓手机版更新（USB 独占），平板多窗口（K1 桌面 + 横屏大播放页）仍在开发，
-     * 所以先关掉；平板版落地后改回 true 即可启用（设置开关、侧轨、横屏解锁代码都已就位）。
+     * 平板/PC 多窗口 UI 开关。
+     * [V229] 1.6.11 安卓版发布时曾为 false（只发手机版 USB 独占更新）；
+     * [1.6.12 修复版] 安卓手机版只修 USB 弹窗闪退，平板/PC UI 由独立应用「锤子音乐 HD」承接，此处保持关闭。
      */
     const val UI_ENABLED = false
 

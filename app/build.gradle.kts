@@ -51,10 +51,10 @@ android {
         // [V178] 在线卡片统一标准卡/输入法焦点根治/编辑收藏夹保存入口修复。
         // [V205] 取流兜底链 + LX 全源逆向：酷狗 v5 签名、咪咕签名与取流、酷狗/酷我歌词、换源版本一致性。
         // [V219] 聚合搜索卡死真因（挂起 scrollToItem）；[V220] 内置插件卸载后复活。
-        // [V223] 隐藏播放中歌曲文件夹闪退；VersionHighlights 版本漂移。
         // [V226] USB 独占自动判断 + 短弹窗（1.6.11 安卓版更新）。
-        versionCode = 144
-        versionName = "1.6.11"
+        // [V230] 平板/PC 横屏适配（内部验证包，未发布）：横屏大播放页、K1/K2、旋转状态保持。
+        versionCode = 146
+        versionName = "1.6.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
@@ -140,13 +140,13 @@ android {
     defaultConfig {
         externalNativeBuild {
             cmake {
-                // 只编 64 位：NDK r26 + 16KB 页对齐，armeabi-v7a 无实际收益且增加体积
-                // [V229] 1.6.11 安卓版只发 arm64-v8a；x86_64 原生库/打包方案见台账 V227，
-                // 等 PC 版界面落地后与平板多窗口一起启用（TabletWindowPolicy.UI_ENABLED）。
+                // [1.6.12 修复版] 只发安卓手机版：单 arm64-v8a，不做 ABI 分包（平板/PC 由独立的「锤子音乐 HD」承接）。
                 abiFilters += listOf("arm64-v8a")
             }
         }
-        // nativeLibraryDir 里只保留 arm64-v8a，与上面 CMake 的编译口径一致。
+        // [1.6.12 修复版] cmake.abiFilters 只管 CMake 产物；预置 jniLibs 需由 ndk.abiFilters
+        // 限定为单 arm64，否则 x86_64 / x86 / armeabi-v7a 的库会被一并打进手机包。
+        // 本包无 splits.abi，故与 ndk.abiFilters 不冲突（AGP 9 的冲突仅发生在两者同时启用时）。
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -183,9 +183,18 @@ roborazzi {
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.outputs.forEach { output ->
+            // [V230] 内部验证包按 ABI 拆包并带后缀：ChuiziMusic-<ver>-arm64-v8a.apk / -x86_64.apk
+            val abi =
+                output.filters
+                    .firstOrNull {
+                        it.filterType ==
+                            com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+                    }
+                    ?.identifier
             output.outputFileName.set(
                 output.versionName.map { versionName ->
-                    "ChuiziMusic-$versionName.apk"
+                    if (abi != null) "ChuiziMusic-$versionName-$abi.apk"
+                    else "ChuiziMusic-$versionName.apk"
                 }
             )
         }

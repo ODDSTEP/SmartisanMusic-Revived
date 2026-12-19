@@ -532,12 +532,14 @@ internal fun SettingsRootPage(
             // 不能用 current() 快照——快照不参与重组，切完引擎退回本页不会刷新置灰状态。
             val engineMode by com.smartisan.music.data.settings.EngineModeStore.mode.collectAsState()
             val directEngine = engineMode == com.smartisan.music.data.settings.EngineModeStore.Mode.DIRECT
+            // [方案 B] 自动判断结论并入开关下方这行小字（summary），不再作为卡片内独立裸文本行
+            // 出现——那行会把「音频输出」白卡拦腰截断。真实运行状态优先显示，
+            // 没有真实状态时才给结论；文案已去掉「自动判断：」前缀，与原有 summary 风格一致。
             val usbSummary: String? =
                 when {
                     // [1.4.24·R26] 直读引擎的原因只保留一处：放到开关左边（lockedSummary），
                     // 名称下方不再重复"系统直读版不支持"，也不再用"不可用"这种没信息量的占位。
                     directEngine -> null
-                    device == null && !usbActive -> stringResource(R.string.usb_device_none)
                     // [1.4.25·R75] 有明确降级原因时优先显示 sink 写入的真实原因（已按
                     // 熔断/会话未建立/格式不支持细分），避免一律甩"DAC 不支持当前源"误导；
                     // 放在 !exclusiveEstablished 之前，保证重进设置页文案稳定、不再图1→图2跳变。
@@ -546,7 +548,7 @@ internal fun SettingsRootPage(
                         stringResource(R.string.usb_exclusive_permission_pending)
                     playbackSettings.usbExclusiveEnabled ->
                         stringResource(R.string.usb_exclusive_active, device?.name ?: "USB DAC")
-                    else -> stringResource(R.string.usb_device_connected, device?.name ?: "USB DAC")
+                    else -> usbAdviceLine
                 }
             SettingsSwitchRow(
                 R.string.usb_exclusive,
@@ -571,14 +573,6 @@ internal fun SettingsRootPage(
                     } else null,
                 summary = usbSummary,
             )
-            if (!directEngine) {
-                BasicText(
-                    usbAdviceLine,
-                    Modifier.fillMaxWidth()
-                        .padding(start = 18.dp, end = 18.dp, top = 6.dp),
-                    style = settingsTextStyle(summary = true).copy(lineHeight = 19.sp),
-                )
-            }
             if (showUsbExclusiveNotice) {
                 UsbExclusiveNoticeDialog(
                     message = usbNoticeMessage,

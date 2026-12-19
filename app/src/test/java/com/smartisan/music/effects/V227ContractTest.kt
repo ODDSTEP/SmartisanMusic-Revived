@@ -33,14 +33,16 @@ class V227ContractTest {
     }
 
     @Test
-    fun `1_6_11安卓版只打arm64单包_PC双架构打包待启用`() {
+    fun `安卓手机版单ABI发布_平板PC由独立HD承接`() {
+        // [1.6.12 修复版] 本包只发安卓手机版：单 arm64、不分包；
+        // 平板/PC 的双 ABI 与横屏 UI 由独立应用「锤子音乐 HD」承接。
         val gradle = File("build.gradle.kts").readText()
-        assertTrue("CMake 仅编 arm64-v8a", gradle.contains("abiFilters += listOf(\"arm64-v8a\")"))
-        assertFalse("1.6.11 不启用双 ABI 拆包", gradle.contains("splits {"))
-        assertTrue(
-            "输出名为不带 ABI 后缀的 ChuiziMusic-<ver>.apk",
-            gradle.contains("\"ChuiziMusic-\$versionName.apk\""),
-        )
-        assertTrue("x86_64 原生库仍保留（等 PC 版落地再启用）", File("src/main/jniLibs/x86_64").isDirectory)
+        assertTrue("CMake 只编 arm64-v8a", gradle.contains("abiFilters += listOf(\"arm64-v8a\")"))
+        assertFalse("本包不做 ABI 分包", gradle.contains("splits {"))
+        assertFalse("本包不引入 x86_64 ABI 过滤", gradle.contains("\"x86_64\")"))
+        assertTrue("release 输出不带 ABI 后缀", gradle.contains("ChuiziMusic-\$versionName.apk"))
+        val policy = File("src/main/java/com/smartisan/music/data/settings/TabletWindowPolicy.kt").readText()
+        assertFalse("安卓手机版不启用平板/PC UI", policy.contains("const val UI_ENABLED = true"))
+        assertTrue("平板/PC UI 明确关闭", policy.contains("const val UI_ENABLED = false"))
     }
 }
