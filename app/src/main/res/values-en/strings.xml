@@ -410,4 +410,8 @@
     </string-array>
     <string name="open_source_credits_view_readme">View full credits in browser</string>
     <string name="online_comments">Comments</string>
+    <!-- [V228] Tablet / large-screen multi-window setting -->
+    <string name="settings_section_tablet">Tablet &amp; large screens</string>
+    <string name="tablet_multi_window">Tablet multi-window</string>
+    <string name="tablet_multi_window_summary">On: prefer system multi-window (falls back to in-app TNT desktop, K1). Off: side rail single window (K2)</string>
 </resources>

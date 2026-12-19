@@ -52,8 +52,9 @@ android {
         // [V205] 取流兜底链 + LX 全源逆向：酷狗 v5 签名、咪咕签名与取流、酷狗/酷我歌词、换源版本一致性。
         // [V219] 聚合搜索卡死真因（挂起 scrollToItem）；[V220] 内置插件卸载后复活。
         // [V223] 隐藏播放中歌曲文件夹闪退；VersionHighlights 版本漂移。
-        versionCode = 143
-        versionName = "1.6.10"
+        // [V226] USB 独占自动判断 + 短弹窗（1.6.11 安卓版更新）。
+        versionCode = 144
+        versionName = "1.6.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"
@@ -140,6 +141,8 @@ android {
         externalNativeBuild {
             cmake {
                 // 只编 64 位：NDK r26 + 16KB 页对齐，armeabi-v7a 无实际收益且增加体积
+                // [V229] 1.6.11 安卓版只发 arm64-v8a；x86_64 原生库/打包方案见台账 V227，
+                // 等 PC 版界面落地后与平板多窗口一起启用（TabletWindowPolicy.UI_ENABLED）。
                 abiFilters += listOf("arm64-v8a")
             }
         }

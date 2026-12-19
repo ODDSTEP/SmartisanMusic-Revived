@@ -27,6 +27,9 @@ class UiSettingsStore(private val context: Context) {
 
         /** [1.4.25·R44] 文字过长是否滚动显示，默认开（关则直接裁切、无省略号）。 */
         val TextMarquee = booleanPreferencesKey("text_marquee")
+
+        /** [V228] 平板/PC 多窗口开关：开=系统多窗口优先（不支持时应用内 TNT），关=侧边导航轨单窗口。 */
+        val TabletMultiWindow = booleanPreferencesKey("tablet_multi_window")
     }
 
     /** 是否开启「长按图标按钮显示名称」。1.2.32 起默认开启。 */
@@ -105,6 +108,22 @@ class UiSettingsStore(private val context: Context) {
     suspend fun setTextMarquee(enabled: Boolean) {
         context.uiSettingsDataStore.edit { preferences ->
             preferences[Keys.TextMarquee] = enabled
+        }
+    }
+
+    /**
+     * [V228] 平板/PC 多窗口开关（默认开）。
+     * 开：大屏横屏时优先用系统多窗口，系统不支持时用应用内 TNT 桌面（K1）；
+     * 关：侧边导航轨单窗口（K2）。
+     */
+    val tabletMultiWindowEnabled: Flow<Boolean> =
+        context.uiSettingsDataStore.data.map { preferences ->
+            preferences[Keys.TabletMultiWindow] ?: true
+        }
+
+    suspend fun setTabletMultiWindowEnabled(enabled: Boolean) {
+        context.uiSettingsDataStore.edit { preferences ->
+            preferences[Keys.TabletMultiWindow] = enabled
         }
     }
 }

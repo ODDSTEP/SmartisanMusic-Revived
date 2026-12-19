@@ -117,6 +117,68 @@ internal fun NewEngineRiskDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     }
 }
 
+/**
+ * USB 独占开启前说明弹窗（居中弹窗，与 NewEngineRiskDialog 同款白色 24dp 圆角卡）。
+ * 目的：说明哪些设备可先不开独占（系统已自适应/直通）、以及独占可能带来的兼容性问题，
+ * 用户确认后才真正打开开关。
+ */
+@Composable
+internal fun UsbExclusiveNoticeDialog(
+    message: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .monetContentBackground(colorResource(R.color.surface_card))
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+        ) {
+            BasicText(
+                stringResource(R.string.usb_exclusive_notice_title),
+                style = settingsTextStyle().copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
+            )
+            Spacer(Modifier.height(12.dp))
+            BasicText(
+                message,
+                Modifier.fillMaxWidth(),
+                style = settingsTextStyle(summary = true).copy(lineHeight = 21.sp),
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier.align(Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    stringResource(R.string.usb_exclusive_notice_cancel),
+                    Modifier
+                        .clickable(onClick = onCancel)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colorResource(R.color.setting_item_text_colorlist),
+                    ),
+                )
+                BasicText(
+                    stringResource(R.string.usb_exclusive_notice_confirm),
+                    Modifier
+                        .clickable(onClick = onConfirm)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = themedAccent(colorResource(R.color.btn_text_color_red)),
+                    ),
+                )
+            }
+        }
+    }
+}
+
 /** 设置项说明弹窗：白色圆角卡片、标题加正文、右下角红色确认（与整体风格统一） */
 @Composable
 internal fun SettingsDescDialog(title: String, text: String, onDismiss: () -> Unit) {

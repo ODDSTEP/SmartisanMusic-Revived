@@ -397,6 +397,32 @@ private fun MusicAppShellContent(
     val shellUiSettingsStore = remember(context) { UiSettingsStore(context) }
     val immersiveModeEnabled by
         shellUiSettingsStore.immersiveModeEnabled.collectAsState(initial = true)
+    // [V228] 平板/PC 横屏窗口形态：多窗口开关 × 系统多窗口能力 →
+    // PHONE(手机竖屏/窄窗口) / SIDE_RAIL(K2 侧轨单窗口) / SYSTEM_MULTI_WINDOW(系统多窗口优先) / APP_TNT(K1 应用内桌面)。
+    val shellConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
+    val tabletMultiWindowEnabled by
+        shellUiSettingsStore.tabletMultiWindowEnabled.collectAsState(initial = true)
+    val systemMultiWindowSupported =
+        remember(shellConfiguration.screenWidthDp, shellConfiguration.screenHeightDp) {
+            com.smartisan.music.data.settings.SystemMultiWindowSupport
+                .isSupportedOrActive(context)
+        }
+    val tabletWindowMode =
+        com.smartisan.music.data.settings.TabletWindowPolicy.resolve(
+            widthDp = shellConfiguration.screenWidthDp,
+            heightDp = shellConfiguration.screenHeightDp,
+            multiWindowEnabled = tabletMultiWindowEnabled,
+            systemMultiWindowSupported = systemMultiWindowSupported,
+        )
+    // [V229·1.6.11] 平板多窗口/侧轨 UI 暂未随安卓版发布（K1 桌面与横屏大播放页仍在开发）：
+    // TabletWindowPolicy.UI_ENABLED=false 时恒走手机布局；平板版落地后打开该常量即恢复。
+    val useSideRail =
+        com.smartisan.music.data.settings.TabletWindowPolicy.UI_ENABLED &&
+            (com.smartisan.music.data.settings.TabletWindowPolicy.usesSideRail(tabletWindowMode) ||
+                // [V228] APP_TNT(K1) 的应用内桌面本体仍在后续实现：在它落地前先用侧轨布局兜底，
+                // 避免「开了多窗口反而掉回手机底栏」。K1 桌面接入后此处恢复为 usesSideRail 判定。
+                tabletWindowMode ==
+                    com.smartisan.music.data.settings.TabletWindowMode.APP_TNT)
     val immersiveCollapseAccumPx = remember { mutableFloatStateOf(0f) }
     val immersiveCollapseThresholdPx =
         with(LocalDensity.current) { 52.dp.toPx() }
@@ -957,6 +983,12 @@ private fun MusicAppShellContent(
                     modifier =
                         Modifier.fillMaxSize()
                             .padding(
+                                start =
+                                    if (useSideRail) {
+                                        com.smartisan.music.ui.shell.tabs.MusicSideRailWidth
+                                    } else {
+                                        0.dp
+                                    },
                                 bottom = if (hideBottomChrome) 0.dp else realTabContentBottomMargin
                             )
                 ) {
@@ -1269,6 +1301,15 @@ private fun MusicAppShellContent(
         Column(
             modifier =
                 Modifier.fillMaxWidth()
+                    // [V228] 侧轨模式下播放条/底栏区域整体右移，避开左侧导航轨。
+                    .padding(
+                        start =
+                            if (useSideRail) {
+                                com.smartisan.music.ui.shell.tabs.MusicSideRailWidth
+                            } else {
+                                0.dp
+                            }
+                    )
                     .align(Alignment.BottomCenter)
                     // 1.2.20 回滚 1.2.19 的 zIndex(20f)：一刀切抬到最上层会把
                     // 选择操作菜单/播放页等页面自身元素盖住（用户实测截图）。
@@ -1312,7 +1353,7 @@ private fun MusicAppShellContent(
                 )
             }
             AnimatedVisibility(
-                visible = !hideBottomChrome,
+                visible = !hideBottomChrome && !useSideRail,
                 enter = slideInVertically(initialOffsetY = { it }),
                 exit = slideOutVertically(targetOffsetY = { it }),
             ) {
@@ -1346,6 +1387,38 @@ private fun MusicAppShellContent(
                     },
                 )
             }
+        }
+        // [V228·K2 / 系统多窗口] 侧边导航轨：替代底栏固定在左侧；内容区与底部播放条已按
+        // useSideRail 右移 92dp 避让。素材/选中态完全复用底栏项与原版 tabbar_* 图标。
+        if (useSideRail) {
+            com.smartisan.music.ui.shell.tabs.MusicSideRail(
+                currentDestination =
+                    when {
+                        playlistAddModeActive -> MusicDestination.Songs
+                        presentedFromMore -> MusicDestination.More
+                        else -> currentDestination
+                    },
+                destinations = bottomDestinations,
+                onDestinationSelected = { destination ->
+                    activeOnlineDockSourceId = null
+                    presentedFromMore = false
+                    currentDestination = destination
+                },
+                onEditRequested = {
+                    if (!playlistAddModeActive) {
+                        draftDockedSourceIds = dockedSourceIds.toList()
+                        navigationEditorVisible = true
+                    }
+                },
+                onlineDocks = onlineDockTabs,
+                activeOnlineSourceId = activeOnlineDockSourceId,
+                onOnlineDockSelected = { sourceId ->
+                    activeOnlineDockSourceId = sourceId
+                    presentedFromMore = false
+                    moreSettingsPageActive = false
+                },
+                modifier = Modifier.align(Alignment.CenterStart).zIndex(5f),
+            )
         }
         val trackActionItems =
             pendingTrackActionItem

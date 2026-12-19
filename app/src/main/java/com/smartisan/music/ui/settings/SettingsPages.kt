@@ -124,6 +124,8 @@ internal fun SettingsRootPage(
     }
     // [v20·零损失] 冲突功能置灰 / 透明降级提示的状态源。
     val zeroLoss by com.smartisan.music.data.settings.UsbZeroLossStore.enabled.collectAsState()
+    // [V225] USB 独占开关：打开前先弹说明（哪些设备可不开 / 可能出现哪些兼容问题），确认后才真正启用。
+    var showUsbExclusiveNotice by remember { mutableStateOf(false) }
     val fallbackReason by
         com.smartisan.music.playback.UsbExclusiveSinkRef.fallbackReason.collectAsState()
     // [V172·摘要口径] 「已固定 N 项」必须与「导航栏固定项」页的开关状态同源：
@@ -140,6 +142,32 @@ internal fun SettingsRootPage(
     )
     val dockedOnlineCount = onlineSources.count { it.sourceId in dockedIds }
     SettingsScaffold(active, stringResource(R.string.setting), onClose, modifier, complete = true) {
+        // [V228] 平板/大屏：多窗口开关（仅大屏设备显示；手机端继续锁竖屏，不出现该选项）。
+        // [V229·1.6.11] 平板多窗口尚未随安卓版发布（K1 桌面与横屏大播放页仍在开发），
+        // 由 TabletWindowPolicy.UI_ENABLED=false 暂不显示；平板版落地后打开该常量即恢复。
+        val isLargeScreen =
+            com.smartisan.music.data.settings.TabletWindowPolicy.UI_ENABLED &&
+                androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+        if (isLargeScreen) {
+            SettingsSection(R.string.settings_section_tablet) {
+                val tabletUiStore = remember(context) {
+                    com.smartisan.music.data.settings.UiSettingsStore(context)
+                }
+                val multiWindowEnabled by
+                    tabletUiStore.tabletMultiWindowEnabled.collectAsState(initial = true)
+                SettingsSwitchRow(
+                    R.string.tablet_multi_window,
+                    multiWindowEnabled,
+                    RowShape.Single,
+                    { enabled ->
+                        scope.launch {
+                            tabletUiStore.setTabletMultiWindowEnabled(enabled)
+                        }
+                    },
+                    summary = stringResource(R.string.tablet_multi_window_summary),
+                )
+            }
+        }
         // [1.4.25·R46] 卡内顺序（用户拍板）：沉浸模式→底栏可见数→图标文字提示→
         // 专辑页播放栏→通知栏布局→对调排序/播放栏(R53)→文字滚动(R44)。
         // 前两项「专辑页播放栏/通知栏布局」由外观卡搬入本卡（R46②）。
@@ -428,6 +456,78 @@ internal fun SettingsRootPage(
             val exclusiveEstablished by
                 com.smartisan.music.playback.PlaybackPolicy.usbExclusiveEstablishedFlow
                     .collectAsState(initial = false)
+            // [V226] USB 独占自动判断：不再让用户自己看 DAC 屏幕/查机型。
+            // 数据源=当前 AudioTrack 采样率(AudioOutputMonitor.spec) vs 系统默认输出采样率。
+            val audioOutputSpec by
+                com.smartisan.music.playback.AudioOutputMonitor.spec.collectAsState()
+            val systemOutputRateHz =
+                remember(context) {
+                    runCatching {
+                        (context.getSystemService(android.content.Context.AUDIO_SERVICE)
+                                as? android.media.AudioManager)
+                            ?.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+                            ?.toIntOrNull()
+                    }.getOrNull() ?: 0
+                }
+            val usbAdvice =
+                com.smartisan.music.data.settings.UsbExclusiveAdvisor.evaluate(
+                    hasUsbDac = usbDevices.isNotEmpty() || usbActive,
+                    trackRateHz = audioOutputSpec?.sampleRateHz ?: 0,
+                    systemRateHz = systemOutputRateHz,
+                )
+            val usbTrackRateText =
+                com.smartisan.music.data.settings.formatSampleRateKhz(usbAdvice.trackRateHz)
+            val usbSystemRateText =
+                com.smartisan.music.data.settings.formatSampleRateKhz(usbAdvice.systemRateHz)
+            val usbAdviceLine =
+                when (usbAdvice.advice) {
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.RECOMMENDED ->
+                        stringResource(
+                            R.string.usb_exclusive_advice_recommended,
+                            usbTrackRateText,
+                            usbSystemRateText,
+                        )
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.NO_NEED ->
+                        stringResource(
+                            R.string.usb_exclusive_advice_no_need,
+                            usbTrackRateText,
+                            usbSystemRateText,
+                        )
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.NO_DAC ->
+                        stringResource(R.string.usb_exclusive_advice_no_dac)
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.NOT_PLAYING ->
+                        stringResource(R.string.usb_exclusive_advice_not_playing)
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.UNKNOWN ->
+                        stringResource(R.string.usb_exclusive_advice_unknown)
+                }
+            val usbRiskText = stringResource(R.string.usb_exclusive_notice_risk)
+            val usbNoticeMessage =
+                when (usbAdvice.advice) {
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.RECOMMENDED ->
+                        stringResource(
+                            R.string.usb_exclusive_notice_recommended,
+                            usbTrackRateText,
+                            usbSystemRateText,
+                            usbRiskText,
+                        )
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.NO_NEED ->
+                        stringResource(
+                            R.string.usb_exclusive_notice_no_need,
+                            usbTrackRateText,
+                            usbSystemRateText,
+                            usbRiskText,
+                        )
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.NO_DAC ->
+                        stringResource(R.string.usb_exclusive_notice_no_dac, usbRiskText)
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.NOT_PLAYING ->
+                        stringResource(
+                            R.string.usb_exclusive_notice_not_playing,
+                            device?.name ?: "USB DAC",
+                            usbRiskText,
+                        )
+                    com.smartisan.music.data.settings.UsbExclusiveAdvice.UNKNOWN ->
+                        stringResource(R.string.usb_exclusive_notice_unknown, usbRiskText)
+                }
             // 1.4.18·切引擎即时生效：这里必须用 collectAsState 订阅引擎 flow，
             // 不能用 current() 快照——快照不参与重组，切完引擎退回本页不会刷新置灰状态。
             val engineMode by com.smartisan.music.data.settings.EngineModeStore.mode.collectAsState()
@@ -452,7 +552,18 @@ internal fun SettingsRootPage(
                 R.string.usb_exclusive,
                 if (directEngine) false else playbackSettings.usbExclusiveEnabled,
                 RowShape.Top,
-                { enabled -> scope.launch { playbackStore?.setUsbExclusiveEnabled(enabled) } },
+                { enabled ->
+                    if (enabled && !playbackSettings.usbExclusiveEnabled) {
+                        // [V225] 关→开先说明再启用；关→关直接生效。
+                        com.smartisan.music.diagnostics.AppLog.i(
+                            "UsbExclusive",
+                            "点击开启 USB 独占：先弹自动判断结论与兼容性提醒",
+                        )
+                        showUsbExclusiveNotice = true
+                    } else {
+                        scope.launch { playbackStore?.setUsbExclusiveEnabled(enabled) }
+                    }
+                },
                 enabled = !directEngine,
                 lockedSummary =
                     if (directEngine) {
@@ -460,6 +571,34 @@ internal fun SettingsRootPage(
                     } else null,
                 summary = usbSummary,
             )
+            if (!directEngine) {
+                BasicText(
+                    usbAdviceLine,
+                    Modifier.fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 6.dp),
+                    style = settingsTextStyle(summary = true).copy(lineHeight = 19.sp),
+                )
+            }
+            if (showUsbExclusiveNotice) {
+                UsbExclusiveNoticeDialog(
+                    message = usbNoticeMessage,
+                    onConfirm = {
+                        showUsbExclusiveNotice = false
+                        com.smartisan.music.diagnostics.AppLog.i(
+                            "UsbExclusive",
+                            "用户确认开启 USB 独占（自动判断结论在弹窗正文）",
+                        )
+                        scope.launch { playbackStore?.setUsbExclusiveEnabled(true) }
+                    },
+                    onCancel = {
+                        showUsbExclusiveNotice = false
+                        com.smartisan.music.diagnostics.AppLog.i(
+                            "UsbExclusive",
+                            "用户取消开启 USB 独占",
+                        )
+                    },
+                )
+            }
             // [1.4.46·智能缓冲] USB 独占环形缓冲档位：低延迟/均衡/抗抖/智能自适应。
             // DIRECT 引擎无 UAC 会话，选了不生效，summary 里直接说明；选档只写存储，下次建会话生效。
             var bufferModeState by remember {
