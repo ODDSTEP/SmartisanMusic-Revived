@@ -90,15 +90,22 @@ Beyond local playback, the app offers full **online music** capabilities, entere
 
 ## Screenshots
 
-> Real-device screenshots from v1.4.56 (1080×2400, light theme), showing the vinyl playback screen, line-by-line highlighted lyrics, and the albums library grid. Provided from an actual device — not code-rendered previews.
+> Screenshots of **v1.6.12** (720×1280, light theme), captured on an Android emulator running the v1.6.12 build. To fill the pages with content, the demo library consists of six sample tracks — the three album covers, audio and embedded line-by-line lyrics were generated for this project and exist only to demonstrate the interface; they are not real music releases.
 
 <p align="center">
-  <img src="docs/images/screenshot-playback.jpg" width="200" alt="Smartisan Music playback screen" />
-  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="Smartisan Music lyrics screen" />
-  <img src="docs/images/screenshot-albums.jpg" width="200" alt="Smartisan Music albums screen" />
+  <img src="docs/images/screenshot-songs.jpg" width="200" alt="Songs list: grouped by pinyin with mini player" />
+  <img src="docs/images/screenshot-playback.jpg" width="200" alt="Full playback screen: vinyl turntable and album artwork" />
+  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="Lyrics screen: line-by-line highlight" />
 </p>
-
-Album artwork, artist information, and music content visible in screenshots remain the property of their respective rights holders and are shown only to demonstrate the interface.
+<p align="center">
+  <img src="docs/images/screenshot-albums.jpg" width="200" alt="Albums grid view" />
+  <img src="docs/images/screenshot-albums-list.jpg" width="200" alt="Albums list view" />
+  <img src="docs/images/screenshot-album-detail.jpg" width="200" alt="Album detail: cover, play-all and track list" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-album-detail-playing.jpg" width="200" alt="Album detail: now-playing marker" />
+  <img src="docs/images/screenshot-artists.jpg" width="200" alt="Artists list" />
+</p>
 
 ## Tech stack
 
@@ -167,7 +174,7 @@ Projects referenced by the parts added in this fork (each remains under its own 
 **UI / color / testing**
 
 - [md3e-frontend accessibility notes](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) — reference for the dark-mode contrast and color consistency spec.
-- [Roborazzi](https://github.com/takahirom/roborazzi) — used during development to render Compose UI on the JVM (Robolectric Native Graphics) as a no-device fallback; the screenshots shown above are from a real device.
+- [Roborazzi](https://github.com/takahirom/roborazzi) — used during development to render Compose UI on the JVM (Robolectric Native Graphics) as a no-device fallback; the screenshots shown above were captured on an emulator running v1.6.12 with a generated demo library.
 
 These projects are used under their respective licenses; the app code is an independent implementation (with the explicitly vendored libsamplerate, whose BSD notice is retained).
 

@@ -90,12 +90,21 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 
 ## 界面预览
 
-> 以下为 **1.4.56 真机截图**（1080×2400，浅色主题），依次展示播放页的黑胶唱盘、歌词页的逐行高亮与专辑页的资料库网格。图片为用户真机实测提供，非代码渲染预览。
+> 以下为 **v1.6.12 界面截图**（720×1280，浅色主题），在 Android 模拟器中运行 v1.6.12 安装包截取。为了让各页面有内容可看，演示曲库由 6 首示例歌曲组成：3 张专辑封面、歌曲音频与内嵌逐行歌词均为本项目自制生成，仅作界面演示，非真实音乐作品。
 
 <p align="center">
-  <img src="docs/images/screenshot-playback.jpg" width="200" alt="锤子音乐播放页面预览" />
-  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="锤子音乐歌词页面预览" />
-  <img src="docs/images/screenshot-albums.jpg" width="200" alt="锤子音乐专辑页面预览" />
+  <img src="docs/images/screenshot-songs.jpg" width="200" alt="歌曲列表：按拼音分组，底部迷你播放条" />
+  <img src="docs/images/screenshot-playback.jpg" width="200" alt="大播放页：黑胶唱盘与专辑封面" />
+  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="歌词页：逐行高亮当前句" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-albums.jpg" width="200" alt="专辑网格视图" />
+  <img src="docs/images/screenshot-albums-list.jpg" width="200" alt="专辑列表视图" />
+  <img src="docs/images/screenshot-album-detail.jpg" width="200" alt="专辑详情：封面、全部播放与歌曲列表" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-album-detail-playing.jpg" width="200" alt="专辑详情：正在播放标记" />
+  <img src="docs/images/screenshot-artists.jpg" width="200" alt="艺术家列表" />
 </p>
 
 ## 技术栈
@@ -180,7 +189,7 @@ Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条�
 **UI / 配色 / 测试工具**
 
 - [md3e-frontend 的可访问性参考](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) —— 深色模式对比度与配色一致性规范的参考来源之一。
-- [Roborazzi](https://github.com/takahirom/roborazzi) —— 开发期用它在没有真机时于 JVM（Robolectric Native Graphics）渲染 Compose 界面做兜底校验；上方展示图为 1.4.56 真机截图。
+- [Roborazzi](https://github.com/takahirom/roborazzi) —— 开发期用它在没有真机时于 JVM（Robolectric Native Graphics）渲染 Compose 界面做兜底校验；上方展示图为 v1.6.12 模拟器运行截图（演示曲库为自制示例内容）。
 
 以上项目按各自许可证使用；本项目代码为自研实现，不复制其受版权保护的源码（明确内置的 libsamplerate 除外，已按 BSD 保留声明）。
 
