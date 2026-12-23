@@ -90,21 +90,38 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
 
 ## 界面预览
 
-> 以下为 **v1.6.12 界面截图**（720×1280，浅色主题），在 Android 模拟器中运行 v1.6.12 安装包截取。为了让各页面有内容可看，演示曲库由 6 首示例歌曲组成：3 张专辑封面、歌曲音频与内嵌逐行歌词均为本项目自制生成，仅作界面演示，非真实音乐作品。
+> 以下为真机运行截图（1080×2400），曲库为设备本地音乐。除特别标注外均为浅色主题。
 
 <p align="center">
   <img src="docs/images/screenshot-songs.jpg" width="200" alt="歌曲列表：按拼音分组，底部迷你播放条" />
-  <img src="docs/images/screenshot-playback.jpg" width="200" alt="大播放页：黑胶唱盘与专辑封面" />
-  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="歌词页：逐行高亮当前句" />
+  <img src="docs/images/screenshot-playback.jpg" width="200" alt="大播放页：黑胶唱盘、唱针与播放控制" />
+  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="歌词页：逐行双语歌词，当前句高亮" />
 </p>
 <p align="center">
-  <img src="docs/images/screenshot-albums.jpg" width="200" alt="专辑网格视图" />
-  <img src="docs/images/screenshot-albums-list.jpg" width="200" alt="专辑列表视图" />
+  <img src="docs/images/screenshot-albums.jpg" width="200" alt="专辑页：网格视图" />
+  <img src="docs/images/screenshot-albums-list.jpg" width="200" alt="专辑页：列表视图" />
   <img src="docs/images/screenshot-album-detail.jpg" width="200" alt="专辑详情：封面、全部播放与歌曲列表" />
 </p>
 <p align="center">
   <img src="docs/images/screenshot-album-detail-playing.jpg" width="200" alt="专辑详情：正在播放标记" />
   <img src="docs/images/screenshot-artists.jpg" width="200" alt="艺术家列表" />
+  <img src="docs/images/screenshot-search.jpg" width="200" alt="搜索页：搜索历史" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-favorites.jpg" width="200" alt="我喜欢的歌曲" />
+  <img src="docs/images/screenshot-playlists.jpg" width="200" alt="播放列表" />
+  <img src="docs/images/screenshot-playlist-detail.jpg" width="200" alt="播放列表详情" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-queue.jpg" width="200" alt="播放队列：正在播放与继续播放" />
+  <img src="docs/images/screenshot-settings.jpg" width="200" alt="设置页：界面与外观选项" />
+</p>
+
+**深色主题**
+
+<p align="center">
+  <img src="docs/images/screenshot-songs-night.jpg" width="200" alt="歌曲列表（深色主题）" />
+  <img src="docs/images/screenshot-playback-night.jpg" width="200" alt="大播放页（深色主题）" />
 </p>
 
 ## 技术栈
@@ -189,7 +206,7 @@ Compose UI 测试可通过 `./gradlew assembleDebugAndroidTest` 构建；这条�
 **UI / 配色 / 测试工具**
 
 - [md3e-frontend 的可访问性参考](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) —— 深色模式对比度与配色一致性规范的参考来源之一。
-- [Roborazzi](https://github.com/takahirom/roborazzi) —— 开发期用它在没有真机时于 JVM（Robolectric Native Graphics）渲染 Compose 界面做兜底校验；上方展示图为 v1.6.12 模拟器运行截图（演示曲库为自制示例内容）。
+- [Roborazzi](https://github.com/takahirom/roborazzi) —— 开发期用它在没有真机时于 JVM（Robolectric Native Graphics）渲染 Compose 界面做兜底校验；上方展示图为真机运行截图。
 
 以上项目按各自许可证使用；本项目代码为自研实现，不复制其受版权保护的源码（明确内置的 libsamplerate 除外，已按 BSD 保留声明）。
 

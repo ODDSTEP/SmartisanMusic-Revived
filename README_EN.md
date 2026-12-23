@@ -90,12 +90,12 @@ Beyond local playback, the app offers full **online music** capabilities, entere
 
 ## Screenshots
 
-> Screenshots of **v1.6.12** (720×1280, light theme), captured on an Android emulator running the v1.6.12 build. To fill the pages with content, the demo library consists of six sample tracks — the three album covers, audio and embedded line-by-line lyrics were generated for this project and exist only to demonstrate the interface; they are not real music releases.
+> Screenshots from a physical device (1080×2400); the music library is the device's local collection. All screenshots use the light theme unless noted otherwise.
 
 <p align="center">
   <img src="docs/images/screenshot-songs.jpg" width="200" alt="Songs list: grouped by pinyin with mini player" />
-  <img src="docs/images/screenshot-playback.jpg" width="200" alt="Full playback screen: vinyl turntable and album artwork" />
-  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="Lyrics screen: line-by-line highlight" />
+  <img src="docs/images/screenshot-playback.jpg" width="200" alt="Full playback screen: vinyl turntable, tonearm and controls" />
+  <img src="docs/images/screenshot-lyrics.jpg" width="200" alt="Lyrics screen: line-by-line bilingual lyrics with the current line highlighted" />
 </p>
 <p align="center">
   <img src="docs/images/screenshot-albums.jpg" width="200" alt="Albums grid view" />
@@ -105,6 +105,23 @@ Beyond local playback, the app offers full **online music** capabilities, entere
 <p align="center">
   <img src="docs/images/screenshot-album-detail-playing.jpg" width="200" alt="Album detail: now-playing marker" />
   <img src="docs/images/screenshot-artists.jpg" width="200" alt="Artists list" />
+  <img src="docs/images/screenshot-search.jpg" width="200" alt="Search screen: search history" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-favorites.jpg" width="200" alt="Favorite songs" />
+  <img src="docs/images/screenshot-playlists.jpg" width="200" alt="Playlists" />
+  <img src="docs/images/screenshot-playlist-detail.jpg" width="200" alt="Playlist detail" />
+</p>
+<p align="center">
+  <img src="docs/images/screenshot-queue.jpg" width="200" alt="Play queue: now playing and up next" />
+  <img src="docs/images/screenshot-settings.jpg" width="200" alt="Settings: interface and appearance options" />
+</p>
+
+**Dark theme**
+
+<p align="center">
+  <img src="docs/images/screenshot-songs-night.jpg" width="200" alt="Songs list (dark theme)" />
+  <img src="docs/images/screenshot-playback-night.jpg" width="200" alt="Full playback screen (dark theme)" />
 </p>
 
 ## Tech stack
@@ -174,7 +191,7 @@ Projects referenced by the parts added in this fork (each remains under its own 
 **UI / color / testing**
 
 - [md3e-frontend accessibility notes](https://github.com/pipster439/md3e-frontend/blob/main/references/accessibility.md) — reference for the dark-mode contrast and color consistency spec.
-- [Roborazzi](https://github.com/takahirom/roborazzi) — used during development to render Compose UI on the JVM (Robolectric Native Graphics) as a no-device fallback; the screenshots shown above were captured on an emulator running v1.6.12 with a generated demo library.
+- [Roborazzi](https://github.com/takahirom/roborazzi) — used during development to render Compose UI on the JVM (Robolectric Native Graphics) as a no-device fallback; the screenshots shown above were captured on a physical device.
 
 These projects are used under their respective licenses; the app code is an independent implementation (with the explicitly vendored libsamplerate, whose BSD notice is retained).
 
