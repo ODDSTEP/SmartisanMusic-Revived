@@ -21,7 +21,7 @@ Smartisan Music is one of the clearest expressions of that idea. Its turntable, 
 
 Smartisan OS has left the stage, so this project uses Smartisan Music 8.1.0 as its visual and interaction reference and rebuilds it with a modern Android stack. The interface is built entirely with Jetpack Compose and custom Smartisan components, preserving the original drawables, NinePatch assets, selectors, visual language, and layout proportions. Media scanning, background playback, queues, favorites, playlists, and persistence are rebuilt entirely on public Android APIs. The local side reads and plays audio stored on the device with no built-in content catalog; online music connects to third-party public sources only when the user opts in (see below), and the app itself operates no account system or media distribution service.
 
-> **Current version: 1.6.12 (versionCode 146)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats). Development history and internal docs are kept private.
+> **Current version: 1.6.13 (versionCode 147)** · signed `CN=Chuizi Music`. Installers are on [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases). Online source repo: [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources). Dev stats (auto-fetched by "Support developer"): [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats). Development history and internal docs are kept private.
 >
 > This project was forked from an open-source reference project (whose release was **0.3.0**) and rebuilds the interface and playback pipeline on top of it. See **[CHANGELOG.md](CHANGELOG.md)** for user-visible changes in each release.
 
@@ -123,6 +123,18 @@ Beyond local playback, the app offers full **online music** capabilities, entere
   <img src="docs/images/screenshot-songs-night.jpg" width="200" alt="Songs list (dark theme)" />
   <img src="docs/images/screenshot-playback-night.jpg" width="200" alt="Full playback screen (dark theme)" />
 </p>
+
+## App icon
+
+The original vinyl-record icon, restored at 512×512 with the original composition and transparent silhouette — sharper tonearm, label lettering and record grooves:
+
+<p align="center">
+  <img src="docs/icon/app-icon-512.png" width="128" alt="App icon 512×512" />
+</p>
+
+- [512×512 icon master](docs/icon/app-icon-512.png)
+- [Layer breakdown](docs/icon/app-icon-layers.png)
+- [Before/after and small-size preview](docs/icon/app-icon-compare.png)
 
 ## Tech stack
 

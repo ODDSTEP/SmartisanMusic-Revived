@@ -63,6 +63,7 @@ import com.smartisan.music.ui.artwork.AlbumArtworkLoader
 import com.smartisan.music.ui.components.SectionLetterHeader
 import com.smartisan.music.ui.components.SectionLetterRow
 import com.smartisan.music.ui.components.buildSectionLetterRows
+import com.smartisan.music.ui.components.sortSectionLetterItems
 import com.smartisan.music.ui.components.collectSmartisanPressedAsState
 import com.smartisan.music.ui.components.headerIndices
 import com.smartisan.music.ui.components.rememberSmartisanDrawablePainter
@@ -118,11 +119,13 @@ internal fun SmartisanAlbumCollection(
     var albumSwipeActive by remember { mutableStateOf(false) }
     val entrance =
         remember(animateInitialAppearance) { AlbumCollectionEntrance(animateInitialAppearance) }
-    val entryIds = remember(entries) { entries.map { it.id } }
-    // 列表视图按首字母分组（拼音、'#' 置尾）；网格视图仍直接使用 entries。
+    // 列表视图按首字母分组（拼音、'#' 置尾）；网格视图复用同一排序结果，
+    // 切换视图不再因排序口径不同而改变专辑顺序（以列表视图为准）。
+    val orderedEntries = remember(entries) { sortSectionLetterItems(entries) { it.title } }
+    val entryIds = remember(orderedEntries) { orderedEntries.map { it.id } }
     // [1.4.36] sectionRows 是分组唯一数据源，字母栏点击实时从它算 index（见文件末尾），
     // 不再另存 sectionIndices map，消除两份数据结构不同步的隐患。
-    val sectionRows = remember(entries) { buildSectionLetterRows(entries) { it.title } }
+    val sectionRows = remember(orderedEntries) { buildSectionLetterRows(orderedEntries) { it.title } }
     LaunchedEffect(active, viewMode, entryIds, entrance) {
         if (entrance.phase == AlbumEntrancePhase.Complete || !active || entryIds.isEmpty())
             return@LaunchedEffect
@@ -192,7 +195,7 @@ internal fun SmartisanAlbumCollection(
                     sectionRows.indexOfFirst {
                         it is SectionLetterRow.Item && it.value.id == source
                     }
-                else entries.indexOfFirst { it.id == source })
+                else orderedEntries.indexOfFirst { it.id == source })
                     .takeIf { it >= 0 } ?: fallback
             val index = anchor.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
             // Both layouts coexist during motion. Only position a fresh destination;
@@ -429,7 +432,7 @@ internal fun SmartisanAlbumCollection(
                                         }
                                         ?.index
                                 },
-                                keyAt = { entries.getOrNull(it)?.id },
+                                keyAt = { orderedEntries.getOrNull(it)?.id },
                                 selectedKeys = selectedIds,
                                 onSelectionChange = onSelectionChange,
                                 canStart = { true },
@@ -437,7 +440,7 @@ internal fun SmartisanAlbumCollection(
                                 horizontalActivation = true,
                                 edgeItemAt = { top ->
                                     grid.layoutInfo.visibleItemsInfo
-                                        .filter { it.index in entries.indices }
+                                        .filter { it.index in orderedEntries.indices }
                                         .let {
                                             if (top) it.firstOrNull()?.index
                                             else it.lastOrNull()?.index
@@ -468,7 +471,7 @@ internal fun SmartisanAlbumCollection(
                     verticalArrangement =
                         Arrangement.spacedBy(dimensionResource(R.dimen.gridview_verticalSpacing)),
                 ) {
-                    itemsIndexed(entries, key = { _, item -> item.id }) { index, item ->
+                    itemsIndexed(orderedEntries, key = { _, item -> item.id }) { index, item ->
                         LibraryAlbumTile(
                             item,
                             loader,

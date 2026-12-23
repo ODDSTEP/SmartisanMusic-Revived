@@ -53,8 +53,8 @@ android {
         // [V219] 聚合搜索卡死真因（挂起 scrollToItem）；[V220] 内置插件卸载后复活。
         // [V226] USB 独占自动判断 + 短弹窗（1.6.11 安卓版更新）。
         // [V230] 平板/PC 横屏适配（内部验证包，未发布）：横屏大播放页、K1/K2、旋转状态保持。
-        versionCode = 146
-        versionName = "1.6.12"
+        versionCode = 147
+        versionName = "1.6.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "锤子音乐"

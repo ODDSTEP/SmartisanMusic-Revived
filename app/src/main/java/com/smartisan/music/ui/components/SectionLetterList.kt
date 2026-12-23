@@ -27,25 +27,40 @@ private data class SectionLetterEntry<T>(
 private fun String.sectionBucket(): String = if (this == "#") "ZZZ" else this
 
 /**
- * 按 (bucket, sortKey) 稳定排序（同组内保持原有相对顺序），并在首字母变化时插入一个 Header。
+ * 按 (bucket, sortKey) 稳定排序（同组内保持原有相对顺序）。
+ * 列表视图的字母分组与网格视图共用这一份排序结果，保证切换视图时顺序完全一致。
  */
-internal fun <T> buildSectionLetterRows(
+private fun <T> sortedSectionEntries(
     items: List<T>,
     titleOf: (T) -> String,
-): List<SectionLetterRow<T>> {
+): List<SectionLetterEntry<T>> {
     val entries =
         items.map { item ->
             val sortKey = sectionSortKeyForTitle(titleOf(item))
             SectionLetterEntry(item, sortKey.sectionLetterFromSortKey(), sortKey)
         }
-    val sorted =
-        entries.sortedWith(
-            compareBy<SectionLetterEntry<T>> { it.letter.sectionBucket() }
-                .thenBy { it.sortKey }
-        )
+    return entries.sortedWith(
+        compareBy<SectionLetterEntry<T>> { it.letter.sectionBucket() }
+            .thenBy { it.sortKey }
+    )
+}
+
+/** 只取排序结果（不插字母 Header），供网格视图与列表视图保持同一顺序。 */
+internal fun <T> sortSectionLetterItems(
+    items: List<T>,
+    titleOf: (T) -> String,
+): List<T> = sortedSectionEntries(items, titleOf).map { it.value }
+
+/**
+ * 按首字母分组并插入 Header。
+ */
+internal fun <T> buildSectionLetterRows(
+    items: List<T>,
+    titleOf: (T) -> String,
+): List<SectionLetterRow<T>> {
     val rows = mutableListOf<SectionLetterRow<T>>()
     var previous: String? = null
-    sorted.forEach { entry ->
+    sortedSectionEntries(items, titleOf).forEach { entry ->
         if (entry.letter != previous) {
             rows += SectionLetterRow.Header(entry.letter)
             previous = entry.letter

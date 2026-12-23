@@ -21,7 +21,7 @@
 
 Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为视觉与交互基准，使用现代 Android 技术栈重新实现这款本地音乐播放器。界面全部采用 Jetpack Compose，通过自定义 Smartisan 组件延续原有的拟物质感、布局比例与动画节奏；媒体扫描、后台播放、队列、收藏、播放列表和数据持久化则全部基于公开 Android API 重写。本地部分只读取和播放设备上的音频文件，不内置内容曲库；在线音乐为用户主动接入第三方公开音源（见下方），App 自身不运营账号体系或媒体分发服务。
 
-> **当前版本：1.6.12（versionCode 146）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。研发数据（App「设置→支持开发者」自动拉取）见 [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats)。开发历史与内部技术文档不对外公开。
+> **当前版本：1.6.13（versionCode 147）** · 正式签名 `CN=Chuizi Music`。安装包见 [Releases](https://github.com/ODDSTEP/SmartisanMusic-Revived/releases)。在线源仓库见 [chuizi-music-sources](https://github.com/ODDSTEP/chuizi-music-sources)。研发数据（App「设置→支持开发者」自动拉取）见 [smartisan-music-dev-stats](https://github.com/ODDSTEP/smartisan-music-dev-stats)。开发历史与内部技术文档不对外公开。
 >
 > 本项目 fork 自一个开源参考项目（其发布版本为 **0.3.0**），在此基础上重做了界面与播放链路。每个版本对使用者可见的变化见 **[CHANGELOG.md](CHANGELOG.md)**。
 
@@ -123,6 +123,18 @@ Smartisan OS 已经退出历史舞台，本项目因此以锤子音乐 8.1.0 为
   <img src="docs/images/screenshot-songs-night.jpg" width="200" alt="歌曲列表（深色主题）" />
   <img src="docs/images/screenshot-playback-night.jpg" width="200" alt="大播放页（深色主题）" />
 </p>
+
+## 应用图标
+
+原版黑胶唱片图标高清重制（512×512，保留原构图与透明轮廓，唱针、红标文字与唱片沟槽更清晰）：
+
+<p align="center">
+  <img src="docs/icon/app-icon-512.png" width="128" alt="应用图标 512×512" />
+</p>
+
+- [512×512 图标主图](docs/icon/app-icon-512.png)
+- [图层分解检查图](docs/icon/app-icon-layers.png)
+- [新旧对比与多尺寸预览](docs/icon/app-icon-compare.png)
 
 ## 技术栈
 

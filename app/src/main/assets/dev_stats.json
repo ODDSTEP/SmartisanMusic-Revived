@@ -1,11 +1,11 @@
 {
-  "version": 25,
-  "updated": "2026-12-19 22:22",
-  "source": "研发数据可视化报告（累加版，截止 2026-12-19）",
-  "days": 61.2,
-  "active_days": 41,
-  "code_lines": "90,447",
-  "versions": 146,
+  "version": 26,
+  "updated": "2026-12-23 16:30",
+  "source": "研发数据可视化报告（累加版，截止 2026-12-23）",
+  "days": 65.1,
+  "active_days": 44,
+  "code_lines": "90,465",
+  "versions": 147,
   "fix_rounds": "33",
   "feedback": "850",
   "tool_calls": "24,697",
@@ -24,13 +24,13 @@
     }
   ],
   "caliber": {
-    "versions": "Android versionCode 累计（每次发版 +1，本版 146 = v1.6.12 正式版）；旧口径误用「磁盘残留 APK 文件数」=25",
-    "code_lines": "app/src/main 源集 .kt + .java 实测行数（wc -l），不含测试与资源（本轮实测 90,447 行）",
+    "versions": "Android versionCode 累计（每次发版 +1，本版 147 = v1.6.13 正式版）；旧口径误用「磁盘残留 APK 文件数」=25",
+    "code_lines": "app/src/main 源集 .kt + .java 实测行数（wc -l），不含测试与资源（本轮实测 90,465 行）",
     "fix_rounds": "近期集中整改轮次 V155→V187（33 轮，与 versionCode 不同口径）",
     "days": "首次对话 2026-10-19 13:48 至本文件 updated 时刻",
     "active_days": "有用户发言的自然日数（v5 起算入 2026-12-07）",
     "feedback": "用户真实发言条数（已剔除系统注入/会话摘要/工具回执/后台任务通知，v10 在 v9 基础上累加 6 条）",
     "tool_calls": "type=function_call 事件数（v10 在 v9 基础上累加 118 次）",
-    "increment_note": "v25 基线=v24(2026-12-19 18:30, versionCode 145 内部验证包)；本轮 v1.6.12 正式版（code 146）：修复 1.6.11 设置闪退 + 自动判断结论并入开关 summary（方案 B）+ 两条防回归契约测试；code_lines 实测 90,447。feedback/tool_calls/fix_rounds 本轮无精确复现，保持 v24 值不虚增。"
+    "increment_note": "v26 基线=v25(2026-12-19 22:22, versionCode 146)；本轮 v1.6.13 正式版（code 147）：专辑列表/网格排序统一 + 原版应用图标高清化 + 三张图标稿入仓；code_lines 实测 90,465（+18），days/active_days 按日期推进（跨度 65.1 天、活跃 44 天）。feedback/tool_calls/fix_rounds 本轮无精确复现，保持 v25 值不虚增。"
   }
 }
